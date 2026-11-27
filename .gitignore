@@ -4,3 +4,6 @@ src/page.h
 build/
 *.deb
 __pycache__/
+
+# Claude Code per-machine settings
+.claude/settings.local.json
