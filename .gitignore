@@ -1,0 +1,6 @@
+zeroterm
+src/*.o
+src/page.h
+build/
+*.deb
+__pycache__/

@@ -1,0 +1,391 @@
+# zeroterm
+
+Terminal siêu nhẹ cho **M5Stack CardputerZero** (màn hình 320×170, bàn phím 46 phím).
+
+- Viết bằng C, vẽ thẳng lên framebuffer `/dev/fb0`. Không dùng X/Wayland, LVGL hay SDL.
+- File chạy khoảng **265 KB**, RAM khi chạy khoảng **2 MB**, gần như 0% CPU khi rảnh.
+- 7 cỡ chữ, đổi ngay bằng phím tắt. Hiển thị tiếng Việt và chữ Trung, Nhật, Hàn.
+- Chọn, copy và dán ngay trên terminal, có lịch sử clipboard.
+- Một phím tắt bật web server nhỏ và hiện **mã QR**. Quét bằng điện thoại để mở trang quản lý clipboard: gửi chữ từ điện thoại sang máy, copy từ máy về điện thoại, hoặc gõ thẳng vào terminal.
+- Giao diện có 5 ngôn ngữ: English, Tiếng Việt, 中文, 日本語, 한국어.
+
+> English summary is at the [end of this file](#english).
+
+---
+
+## Mục lục
+
+1. [Cài đặt](#cài-đặt)
+2. [Mở app](#mở-app)
+3. [Bàn phím CardputerZero và phím bổ trợ](#bàn-phím-cardputerzero-và-phím-bổ-trợ)
+4. [Bảng phím tắt](#bảng-phím-tắt)
+5. [Cỡ chữ](#cỡ-chữ)
+6. [Cuộn lại màn hình](#cuộn-lại-màn-hình)
+7. [Chọn và copy](#chọn-và-copy)
+8. [Dán](#dán)
+9. [Web clipboard qua mã QR](#web-clipboard-qua-mã-qr)
+10. [Clipboard từ dòng lệnh: ztcopy và ztpaste](#clipboard-từ-dòng-lệnh-ztcopy-và-ztpaste)
+11. [Ngôn ngữ](#ngôn-ngữ)
+12. [File cấu hình](#file-cấu-hình)
+13. [Build từ mã nguồn](#build-từ-mã-nguồn)
+14. [Cấu trúc mã nguồn](#cấu-trúc-mã-nguồn)
+15. [Xử lý sự cố](#xử-lý-sự-cố)
+16. [Bảo mật](#bảo-mật)
+
+---
+
+## Cài đặt
+
+### Cài từ file .deb
+
+Tải file `zeroterm_<phiên bản>_arm64.deb` ở mục Releases (hoặc tự build, xem bên dưới), chép sang máy rồi chạy:
+
+```bash
+sudo apt install ./zeroterm_0.1.0_arm64.deb
+systemctl --user restart APPLaunch     # để launcher hiện icon ZeroTerm
+```
+
+Launcher M5 chỉ đọc danh sách app lúc khởi động, nên sau khi cài hoặc cập nhật phải restart `APPLaunch` thì icon mới xuất hiện.
+
+Gói cài các file sau:
+
+| Đường dẫn | Nội dung |
+|---|---|
+| `/usr/share/APPLaunch/bin/zeroterm` | file chạy |
+| `/usr/share/APPLaunch/applications/zeroterm.desktop` | mục trong launcher |
+| `/usr/share/APPLaunch/share/images/zeroterm.png` | icon |
+| `/usr/share/zeroterm/wide-*.bin` | font chữ Trung, Nhật, Hàn (chỉ đọc khi cần) |
+| `/usr/bin/zeroterm`, `/usr/bin/ztcopy`, `/usr/bin/ztpaste` | lệnh dùng trong shell |
+
+Gói phụ thuộc `libc6` và `libqrencode4` (có sẵn trên image của CardputerZero).
+
+### Gỡ cài đặt
+
+```bash
+sudo apt remove zeroterm
+systemctl --user restart APPLaunch
+```
+
+Lịch sử clipboard và cấu hình nằm trong thư mục home nên không bị xoá (xem [File cấu hình](#file-cấu-hình)).
+
+---
+
+## Mở app
+
+- **Từ launcher:** lướt carousel tới icon **ZeroTerm** rồi bấm Enter.
+- **Thoát:** gõ `exit` (hoặc Ctrl+D) trong shell. Cũng có thể **giữ Esc 3 giây** để về màn hình chính như mọi app khác, hoặc bấm Fn+H rồi X.
+- **Chạy một lệnh cụ thể thay vì shell:**
+  ```bash
+  zeroterm -e htop
+  ```
+
+zeroterm mở login shell của user (thường là `bash`) trong thư mục home, đặt `TERM=xterm-256color` và biến `ZEROTERM=<phiên bản>` để script nhận biết đang chạy trong zeroterm.
+
+---
+
+## Bàn phím CardputerZero và phím bổ trợ
+
+Bàn phím không có phím mũi tên riêng. Các phím di chuyển nằm ở lớp **Fn**:
+
+| Phím | Tác dụng |
+|---|---|
+| Fn + F / X / Z / C | Lên / Xuống / Trái / Phải |
+| Fn + K / N | Home / End |
+| Fn + L / M | Page Up / Page Down |
+| Fn + Backspace | Delete |
+| Fn + 1 … 0, Fn + O / P | F1 … F10, F11 / F12 |
+| Fn + H | Mở bảng trợ giúp của zeroterm |
+| Fn + U / I | Giảm / tăng độ sáng |
+| Fn + A / S / D | Tắt tiếng / giảm / tăng âm lượng |
+| Sym + phím | Ký hiệu in màu xanh trên phím (`! @ # / ? { }` …) |
+
+**Ctrl, Alt, Shift dính (sticky):** ngoài cách giữ phím như bình thường, zeroterm cho phép:
+
+- **Chạm 1 lần** (không gõ gì kèm): phím bổ trợ áp cho **phím kế tiếp**. Ví dụ chạm Ctrl rồi bấm C sẽ gửi Ctrl+C.
+- **Chạm 2 lần:** **khoá** phím bổ trợ cho tới khi chạm lần nữa.
+- Góc trên bên phải hiện nhãn **SHIFT / CTRL / ALT**: nền vàng là áp cho phím kế tiếp, nền cam có chữ **LOCK** là đang khoá (chạm phím đó thêm lần nữa để tắt). Nhãn xanh lá **WEB** nghĩa là web clipboard đang bật.
+
+---
+
+## Bảng phím tắt
+
+Phím tắt của zeroterm đều dùng **Alt**, nên Ctrl+C, Ctrl+V… vẫn được gửi nguyên cho chương trình trong terminal.
+
+| Phím tắt | Tác dụng |
+|---|---|
+| **Alt+Q** | Bật web clipboard và hiện mã QR |
+| **Alt+S** | Vào chế độ chọn và copy |
+| **Alt+V** | Dán clipboard hiện tại |
+| **Alt+1** (hoặc Alt+-) | Chữ nhỏ hơn |
+| **Alt+2** (hoặc Alt+=) | Chữ to hơn |
+| Ctrl+Shift+C / Ctrl+Shift+V | Giống Alt+S / Alt+V (quen tay từ máy tính) |
+| **Fn+H** | Bảng trợ giúp |
+| Fn+L / Fn+M | Cuộn lại / cuộn tới (ngoài vim, htop…) |
+| Shift + Fn+L / Fn+M | Cuộn lại kể cả khi đang trong vim, htop… |
+| Shift + Fn+F / Fn+X | Cuộn từng dòng |
+
+**Trong bảng trợ giúp (Fn+H):**
+
+| Phím | Tác dụng |
+|---|---|
+| Q / S / V / 1 / 2 | Giống các phím tắt Alt ở trên |
+| L | Đổi ngôn ngữ giao diện |
+| X | Thoát zeroterm |
+| Esc hoặc phím khác | Đóng bảng trợ giúp |
+
+---
+
+## Cỡ chữ
+
+Bấm **Alt+1** / **Alt+2** để đổi giữa 7 cỡ. Góc dưới hiện tên cỡ chữ và số cột × dòng. Cỡ đang dùng được lưu lại cho lần mở sau.
+
+| Cỡ | Cột × dòng | Ghi chú |
+|---|---|---|
+| 5x9 | 64 × 18 | rất nhỏ, xem được nhiều nội dung nhất |
+| 6x12 | 53 × 14 | **mặc định**, cân bằng giữa độ rõ và lượng chữ |
+| 8x14 | 40 × 12 | |
+| 8x16 | 40 × 10 | |
+| 10x20 | 32 × 8 | |
+| 12x24 | 26 × 7 | |
+| 16x32 | 20 × 5 | chữ rất to |
+
+Font chữ Latin là Terminus. Chữ có dấu tiếng Việt và cỡ 5x9 lấy từ DejaVu Sans Mono. Chữ Trung, Nhật, Hàn lấy từ Noto Sans CJK và chiếm 2 ô; font này chỉ được nạp (mmap) khi màn hình có ký tự CJK, nên không dùng thì không tốn RAM.
+
+Khi đổi cỡ, zeroterm báo kích thước mới cho chương trình đang chạy (SIGWINCH), nên vim, htop, tmux tự vẽ lại cho vừa.
+
+---
+
+## Cuộn lại màn hình
+
+zeroterm giữ **600 dòng** đã trôi khỏi màn hình.
+
+- **Fn+L** (Page Up) / **Fn+M** (Page Down): cuộn từng trang. Khi đang ở trong chương trình toàn màn hình như vim, less, htop thì Page Up/Down được gửi cho chương trình đó; muốn cuộn lại thì giữ thêm **Shift**.
+- **Shift + Fn+F / Fn+X**: cuộn từng dòng.
+- Gõ phím bất kỳ, hoặc khi có output mới, màn hình tự về dòng cuối.
+
+---
+
+## Chọn và copy
+
+1. Bấm **Alt+S**. Con trỏ chọn màu vàng xuất hiện ở vị trí con trỏ terminal (hoặc ở dòng đang xem nếu đang cuộn lại).
+2. Di chuyển con trỏ đến điểm đầu đoạn cần copy.
+3. Bấm **v** (hoặc Space) để bắt đầu đánh dấu theo ký tự, hoặc **V** (Shift+V) để đánh dấu theo cả dòng.
+4. Di chuyển tới điểm cuối. Vùng được chọn tô màu xanh.
+5. Bấm **Enter** (hoặc **y**) để copy. Góc dưới báo số ký tự đã copy.
+
+Phím trong chế độ chọn:
+
+| Phím | Tác dụng |
+|---|---|
+| Fn+F/X/Z/C, hoặc f/x/z/c, hoặc k/j/h/l | Lên / xuống / trái / phải |
+| w / b | Nhảy tới từ kế tiếp / từ trước |
+| 0 / $ (hoặc Fn+K / Fn+N) | Đầu dòng / cuối dòng |
+| Fn+L / Fn+M | Lên / xuống một trang (tự cuộn vào lịch sử) |
+| g / G | Lên dòng cũ nhất trong lịch sử / xuống dòng cuối |
+| v hoặc Space | Bật/tắt đánh dấu theo ký tự |
+| V | Bật/tắt đánh dấu theo dòng |
+| Enter hoặc y | Copy và thoát chế độ chọn |
+| Esc hoặc q | Thoát, không copy |
+
+Khoảng trắng thừa cuối mỗi dòng được bỏ đi. Mỗi lần copy tạo một mục mới trong lịch sử clipboard. Nếu nội dung trùng với một mục cũ thì mục cũ được đưa lên đầu, không tạo bản sao.
+
+**Copy từ chương trình trong terminal (OSC 52):** vim, neovim, tmux và các chương trình hỗ trợ OSC 52 copy thẳng vào clipboard của zeroterm. Ví dụ trong tmux:
+
+```
+set -g set-clipboard on
+```
+
+---
+
+## Dán
+
+- **Alt+V** dán clipboard hiện tại (mục mới nhất) vào terminal.
+- Dán dùng chế độ *bracketed paste* khi chương trình hỗ trợ (bash, zsh, vim…), nên dán nhiều dòng **không tự chạy** từng dòng. Ký tự Esc trong nội dung dán bị lọc bỏ để nội dung dán không thể giả lệnh điều khiển.
+- Muốn dán một mục cũ hơn: mở web clipboard, bấm **Gõ vào terminal** ở mục đó, hoặc **Đặt làm hiện tại** rồi bấm Alt+V.
+
+---
+
+## Web clipboard qua mã QR
+
+Dùng để chuyển chữ qua lại giữa điện thoại và CardputerZero, ví dụ dán mật khẩu Wi-Fi, một đường link hay một đoạn lệnh dài mà không phải gõ trên bàn phím nhỏ.
+
+### Cách dùng
+
+1. Máy và điện thoại phải **cùng mạng Wi-Fi**.
+2. Bấm **Alt+Q**. Màn hình hiện mã QR và đường link dạng `http://192.168.1.93:8080/?t=abcd2345`.
+3. Quét mã QR bằng camera điện thoại rồi mở link.
+4. Bấm **Esc** để quay lại terminal. Web server **vẫn chạy**; nhãn xanh lá **WEB** ở góc trên bên phải cho biết server đang bật.
+5. Bấm Alt+Q rồi **X** để tắt server. Server cũng **tự tắt sau 10 phút** không có ai dùng trang web.
+
+### Trên trang web
+
+- **Ô nhập + "Gửi vào clipboard":** gõ hoặc dán chữ từ điện thoại, gửi vào clipboard của máy. Sau đó bấm Alt+V trên máy để dán.
+- **"Gõ vào terminal":** gửi chữ thẳng vào terminal như khi dán (cũng dùng bracketed paste).
+- **Danh sách clipboard:** hiện tối đa 30 mục, mới nhất ở trên (viền xanh là mục hiện tại). Mỗi mục có các nút:
+  - **Copy về máy này:** copy nội dung vào clipboard của điện thoại.
+  - **Gõ vào terminal:** dán mục đó vào terminal.
+  - **Đặt làm hiện tại:** đưa mục cũ lên đầu để Alt+V dán nó.
+  - **Xoá.**
+- Trang tự cập nhật mỗi 3 giây, nên chữ vừa copy trên máy sẽ hiện ngay trên điện thoại.
+- Ngôn ngữ trang mặc định theo ngôn ngữ của zeroterm; có thể đổi ở góc trên bên phải (trình duyệt nhớ lựa chọn).
+- Mục dài hơn 32 KB chỉ hiện phần đầu ("xem trước"), nhưng nút copy vẫn lấy toàn bộ nội dung. Mỗi mục tối đa 256 KB.
+
+> **Lưu ý về nút copy:** trang chạy qua `http://` nên một số trình duyệt hạn chế quyền ghi clipboard. zeroterm có cách dự phòng chạy được trên hầu hết điện thoại; nếu vẫn bị chặn, trang sẽ báo và anh chọn văn bản bằng tay để copy.
+
+### Cổng (port)
+
+Mặc định là cổng **8080**. Nếu cổng đã bị dùng, zeroterm thử lần lượt 8081 … 8089. Muốn đổi cổng thì sửa `port=` trong [file cấu hình](#file-cấu-hình).
+
+---
+
+## Clipboard từ dòng lệnh: ztcopy và ztpaste
+
+Hai lệnh này dùng chung clipboard với zeroterm và trang web, chạy được cả qua SSH:
+
+```bash
+cat ~/.ssh/id_ed25519.pub | ztcopy       # copy output của lệnh vào clipboard
+ztpaste > note.txt                        # ghi clipboard ra file
+ztpaste | sh                              # chạy đoạn lệnh vừa gửi từ điện thoại (cẩn thận!)
+git log -1 --format=%H | ztcopy
+```
+
+Cách viết tương đương: `zeroterm --copy` và `zeroterm --paste`.
+
+---
+
+## Ngôn ngữ
+
+Bấm **Fn+H** rồi **L** để chuyển vòng giữa **English → Tiếng Việt → 中文 → 日本語 → 한국어**. Lựa chọn được lưu lại và cũng là ngôn ngữ mặc định của trang web clipboard. Ngôn ngữ ban đầu là English.
+
+---
+
+## File cấu hình
+
+| File | Nội dung |
+|---|---|
+| `~/.config/zeroterm/config` | cài đặt (tự tạo khi đổi cỡ chữ hoặc ngôn ngữ) |
+| `~/.local/share/zeroterm/clip/` | lịch sử clipboard, mỗi mục một file, giữ tối đa 30 mục |
+
+Ví dụ `~/.config/zeroterm/config`:
+
+```ini
+font=6x12      # 5x9, 6x12, 8x14, 8x16, 10x20, 12x24, 16x32
+lang=vi        # en, vi, zh, ja, ko
+port=8080      # cổng web clipboard (1024-65535)
+```
+
+Xoá toàn bộ lịch sử clipboard: `rm -rf ~/.local/share/zeroterm/clip`.
+
+Biến môi trường (chủ yếu để phát triển/test):
+
+| Biến | Ý nghĩa |
+|---|---|
+| `ZEROTERM_FB` | đường dẫn framebuffer (mặc định lấy `APPLAUNCH_LINUX_FBDEV_DEVICE`, nếu không có thì `/dev/fb0`). Có thể là một file thường để chạy off-screen. |
+| `ZEROTERM_INPUT` | đọc phím từ một file hoặc FIFO chứa `struct input_event` thay vì `/dev/input/event*` |
+| `ZEROTERM_DATA` | thư mục chứa `wide-*.bin` (font CJK) |
+
+---
+
+## Build từ mã nguồn
+
+Build ngay trên CardputerZero (Debian 13 arm64):
+
+```bash
+git clone https://github.com/xnohat/zeroterm
+cd zeroterm
+make                 # tạo file ./zeroterm
+make deb             # tạo zeroterm_0.1.0_arm64.deb
+sudo make install    # hoặc cài thẳng, không qua .deb
+```
+
+Chỉ cần `gcc`, `make` và `python3` (để nhúng trang web vào file chạy). Không cần thư viện `-dev` nào: `libqrencode` được nạp bằng `dlopen` lúc vẽ mã QR.
+
+Font đã được sinh sẵn và commit trong repo (`src/fonts.c`, `data/wide-*.bin`). Chỉ cần sinh lại khi muốn đổi font hoặc cỡ chữ:
+
+```bash
+python3 tools/mkfont.py src/fonts.c   # cần python3-pil và console-setup fonts
+python3 tools/mkwide.py data          # cần fonts-noto-cjk, mất vài phút trên CM0
+```
+
+### Test không cần màn hình
+
+`tools/zt-test.py` chạy zeroterm với framebuffer giả (một file) và bàn phím giả (FIFO), gõ phím và chụp màn hình ra PNG, không đụng tới màn hình thật:
+
+```python
+import importlib.util
+spec = importlib.util.spec_from_file_location("zt", "tools/zt-test.py")
+zt = importlib.util.module_from_spec(spec); spec.loader.exec_module(zt)
+t = zt.ZT()
+t.type("ls -la\n")
+t.key(zt.CODE['s'], ("ALT",))   # Alt+S
+t.shot("/tmp/screen.png")
+t.close()
+```
+
+---
+
+## Cấu trúc mã nguồn
+
+| File | Nội dung |
+|---|---|
+| `src/main.c` | vòng lặp `poll()`, vẽ màn hình, phím tắt, chế độ chọn, menu, màn QR, pty |
+| `src/term.c` | bộ giả lập VT100/xterm: màu 256/truecolor, scroll region, alternate screen, bracketed paste, OSC 52, ký tự rộng |
+| `src/fb.c` | vẽ lên framebuffer RGB565, tra glyph, font CJK mmap |
+| `src/input.c` | đọc evdev, bảng ký hiệu Sym của bàn phím tca8418, Ctrl/Alt/Shift dính, auto-repeat |
+| `src/clip.c` | lưu clipboard dạng file, dùng chung giữa terminal, web và `ztcopy`/`ztpaste` |
+| `src/http.c` | HTTP server một luồng, không chặn, chạy trong vòng lặp chính |
+| `src/qr.c` | tạo mã QR qua `libqrencode` (dlopen) |
+| `src/page.html` | trang web clipboard, được nhúng vào file chạy lúc build |
+| `src/fonts.c` | font bitmap (sinh bởi `tools/mkfont.py`) |
+| `data/wide-*.bin` | font CJK (sinh bởi `tools/mkwide.py`) |
+| `assets/` | icon và file `.desktop` cho launcher |
+
+Thiết kế cho máy yếu:
+
+- Một tiến trình, một luồng, ngủ trong `poll()`; chỉ thức dậy khi có output, có phím bấm hoặc có request web.
+- Chỉ vẽ lại những ô thay đổi (cache theo từng ô), tối đa khoảng 60 khung hình/giây.
+- Không có thư viện giao diện; font bitmap biên dịch sẵn vào file chạy.
+- Web server và thư viện QR chỉ hoạt động khi người dùng bật.
+
+---
+
+## Xử lý sự cố
+
+| Hiện tượng | Cách xử lý |
+|---|---|
+| Không thấy icon ZeroTerm trong launcher | `systemctl --user restart APPLaunch` sau khi cài |
+| Màn QR báo "Không có mạng" | máy chưa có IP; kiểm tra Wi-Fi (`nmcli dev status`) |
+| Điện thoại không mở được trang | điện thoại và máy phải cùng mạng; một số mạng công cộng, mạng khách chặn thiết bị nhìn thấy nhau |
+| Trang báo "Liên kết hết hạn" | server đã tắt (tự tắt sau 10 phút hoặc zeroterm đã thoát) và lần bật sau dùng mã mới; bấm Alt+Q rồi quét lại |
+| Chữ Trung, Nhật, Hàn hiện thành ô vuông | thiếu `/usr/share/zeroterm/wide-*.bin`; cài lại gói |
+| Icon emoji hiện thành ô vuông | chưa hỗ trợ emoji (ký tự ngoài BMP) |
+| Phím Sym ra ký tự sai | zeroterm đọc bảng `/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map`; kiểm tra file này còn nguyên |
+| Màn hình đứng sau khi zeroterm thoát bất thường | launcher sẽ vẽ lại khi quay về; nếu không: `systemctl --user restart APPLaunch` |
+
+---
+
+## Bảo mật
+
+- Web server **chỉ chạy khi bạn bấm Alt+Q** và tự tắt sau 10 phút không dùng.
+- Mỗi lần zeroterm khởi động tạo một **mã truy cập ngẫu nhiên** (8 ký tự). Mọi request không có mã đều bị từ chối (403).
+- Kết nối là **HTTP không mã hoá**. Trên mạng Wi-Fi tin cậy (nhà, văn phòng) thì không sao; **không nên** bật web clipboard trên Wi-Fi công cộng hoặc khi clipboard chứa mật khẩu quan trọng.
+- Trang web có thể **gõ vào terminal**: ai có link là có thể chạy lệnh dưới quyền user của bạn. Đừng chia sẻ link hay mã QR, và tắt server (Alt+Q rồi X) khi dùng xong.
+- Lịch sử clipboard lưu dưới dạng văn bản thường trong `~/.local/share/zeroterm/clip` (quyền `0700`).
+- Chương trình trong terminal **không đọc được** clipboard qua OSC 52 (chỉ ghi được), để tránh lộ dữ liệu.
+
+---
+
+## English
+
+**zeroterm** is a tiny framebuffer terminal for the M5Stack CardputerZero (320×170, 46-key keyboard).
+
+- C, draws directly to `/dev/fb0`, no X/Wayland/LVGL/SDL. About 265 KB binary and about 2 MB RSS.
+- 7 font sizes (Alt+1 / Alt+2); Vietnamese and CJK text supported.
+- **Alt+S** select & copy (vim-like keys, `v` / `V` to mark, Enter to copy), **Alt+V** paste, 600 lines of scrollback (Fn+L / Fn+M).
+- **Alt+Q** starts a small token-protected web server and shows a QR code. Scan it with a phone on the same Wi-Fi to send text to the device, copy device clipboard entries to the phone, or type straight into the terminal. Auto-stops after 10 idle minutes.
+- `ztcopy` / `ztpaste` share the same clipboard from any shell; OSC 52 from vim/tmux is supported.
+- Tap Ctrl/Alt/Shift once to apply it to the next key, twice to lock it.
+- UI in English, Vietnamese, Chinese, Japanese and Korean (Fn+H, then L).
+
+Install: `sudo apt install ./zeroterm_*_arm64.deb && systemctl --user restart APPLaunch`.
+Build: `make` / `make deb` on the device (gcc, make, python3).

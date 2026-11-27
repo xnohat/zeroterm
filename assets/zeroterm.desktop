@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=ZeroTerm
+Exec=/usr/share/APPLaunch/bin/zeroterm
+Icon=share/images/zeroterm.png
+Terminal=false
+Type=Application
