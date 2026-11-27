@@ -82,9 +82,69 @@ def read_psf(path):
 def keep(cp):
     return (0x20 <= cp < 0x7F or 0xA0 <= cp < 0x250 or 0x370 <= cp < 0x460
             or 0x1EA0 <= cp < 0x1F00 or 0x2010 <= cp < 0x2028 or cp in (0x20AB, 0x20AC, 0x2122)
-            or 0x2190 <= cp < 0x21A0 or 0x2200 <= cp < 0x2270
-            or 0x2500 <= cp < 0x25A0 or 0x25A0 <= cp < 0x2600 or 0x2600 <= cp < 0x2670
-            or cp == 0xFFFD)
+            or sym(cp) or cp == 0xFFFD)
+
+
+# Symbol blocks used by TUIs (Claude Code, spinners, prompts): taken from the
+# PSF when it has them, otherwise rasterised from SYM_TTF.
+SYM = [(0x2030, 0x205F), (0x2070, 0x209F), (0x20A0, 0x20C0), (0x2100, 0x218F), (0x2190, 0x23FF),
+       (0x2460, 0x24FF), (0x2500, 0x27FF), (0x2900, 0x29FF), (0x2B00, 0x2BFF)]
+def sym(cp):
+    return any(a <= cp <= b for a, b in SYM)
+SYM_TTF = ["/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+           "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+           "/usr/share/fonts/truetype/freefont/FreeMono.ttf",
+           "/usr/share/fonts/truetype/freefont/FreeSerif.ttf"]
+
+
+def positional(cp):
+    """Glyphs whose vertical position matters (bracket pieces, scan lines, box drawing)."""
+    return 0x2308 <= cp <= 0x230B or 0x239B <= cp <= 0x23BD or 0x2500 <= cp < 0x2580
+
+
+def sym_font(w, h, px, base, skip):
+    """Rasterise symbols missing from `skip`: rendered 4x, scaled to fit the cell, centred."""
+    from PIL import Image, ImageDraw, ImageFont
+    SS = 4
+    faces = [p for p in SYM_TTF if os.path.exists(p)]
+    big = {p: ImageFont.truetype(p, px * SS) for p in faces}
+    notdef = {p: bytes(big[p].getmask(chr(0x10FFFD))) for p in faces}
+    bpr = (w + 7) // 8
+    table = {}
+    for a, b in SYM:
+        for cp in range(a, b + 1):
+            if cp in skip or 0x2580 <= cp < 0x25A0 or 0x2800 <= cp < 0x2900:
+                continue  # drawn by box_fix
+            ch = chr(cp)
+            for p in faces:
+                f = big[p]
+                m = f.getmask(ch)
+                if m.getbbox() is None or bytes(m) == notdef[p]:
+                    continue
+                x0, y0, x1, y1 = f.getbbox(ch, anchor="ls")
+                gw, gh = x1 - x0, y1 - y0
+                hi = Image.new("L", (gw, gh), 0)
+                ImageDraw.Draw(hi).text((-x0, -y0), ch, font=f, fill=255, anchor="ls")
+                # natural size at px, shrunk to fit the cell (never enlarged)
+                sc = min(1.0 / SS, w / gw, h / gh)
+                nw, nh = max(1, round(gw * sc)), max(1, round(gh * sc))
+                small = hi.resize((nw, nh), Image.BOX)
+                im = Image.new("L", (w, h), 0)
+                if positional(cp):
+                    dy = min(max(0, base + round(y0 * sc)), h - nh)
+                else:
+                    dy = (h - nh) // 2
+                im.paste(small, ((w - nw) // 2, dy))
+                raw = im.tobytes()
+                o = bytearray(bpr * h)
+                for y in range(h):
+                    for x in range(w):
+                        if raw[y * w + x] >= 72:
+                            o[y * bpr + (x >> 3)] |= 0x80 >> (x & 7)
+                if any(o):
+                    table[cp] = bytes(o)
+                break
+    return table
 
 
 def psf_font(names):
@@ -110,7 +170,8 @@ def ttf_font(w, h, px, base, only=None):
     path = next(p for p in TTF if os.path.exists(p))
     f = ImageFont.truetype(path, px)
     table = {}
-    cps = [c for c in range(0x20, 0x2670) if keep(c) and (only is None or only(c))]
+    cps = [c for c in range(0x20, 0x2670) if keep(c) and (only is None or only(c))
+           and (not sym(c) or 0x2500 <= c < 0x2580)]
     bpr = (w + 7) // 8
     for cp in cps:
         ch = chr(cp)
@@ -156,6 +217,10 @@ def box_fix(w, h, table, force=False):
              0x251C: "udr", 0x2524: "udl", 0x252C: "lrd", 0x2534: "lru", 0x253C: "lrud",
              0x256D: "rd", 0x256E: "ld", 0x2570: "ru", 0x256F: "lu",
              0x2574: "l", 0x2575: "u", 0x2576: "r", 0x2577: "d"}
+    # Claude Code's tree/rule glyphs: draw them as box lines so they join up
+    for cp in (0x23BF, 0x23AF):
+        table.pop(cp, None)
+    light.update({0x23BF: "ru", 0x23AF: "lr"})
     for cp, dirs in light.items():
         if cp in table and cp < 0x256D and not force:
             continue
@@ -185,6 +250,31 @@ def box_fix(w, h, table, force=False):
     for i in range(1, 8):
         table.setdefault(0x2580 + i, rect(0, h - (h * i + 4) // 8, w, h))
         table.setdefault(0x2590 - i, rect(0, 0, max(1, (w * i + 4) // 8), h))
+    # quadrants U+2596..259F: bits = upper-left, upper-right, lower-left, lower-right
+    quads = {0x2596: 0b0010, 0x2597: 0b0001, 0x2598: 0b1000, 0x2599: 0b1011, 0x259A: 0b1001,
+             0x259B: 0b1110, 0x259C: 0b1101, 0x259D: 0b0100, 0x259E: 0b0110, 0x259F: 0b0111}
+    for cp, q in quads.items():
+        g = blank()
+        for y in range(h):
+            for x in range(w):
+                bit = (0b1000 if x < w // 2 else 0b0100) >> (0 if y < h // 2 else 2)
+                g[y][x] = 1 if q & bit else 0
+        table.setdefault(cp, pack(g))
+    table.setdefault(0x2594, rect(0, 0, w, max(1, h // 8)))
+    table.setdefault(0x2595, rect(w - max(1, w // 8), 0, w, h))
+    # braille U+2800..28FF: 2x4 dots, always drawn so spinners look the same at every size
+    dot = max(1, min(w // 4, h // 8))
+    xs = [w // 4 - dot // 2, 3 * w // 4 - dot // 2]
+    ys = [h * (2 * i + 1) // 8 - dot // 2 for i in range(4)]
+    order = [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2), (0, 3), (1, 3)]
+    for n in range(256):
+        g = blank()
+        for bit, (cx_, cy_) in enumerate(order):
+            if n >> bit & 1:
+                for y in range(ys[cy_], ys[cy_] + dot):
+                    for x in range(xs[cx_], xs[cx_] + dot):
+                        g[y][x] = 1
+        table[0x2800 + n] = pack(g)
     for cp, mod in ((0x2591, 4), (0x2592, 2)):
         if cp not in table:
             g = blank()
@@ -192,6 +282,9 @@ def box_fix(w, h, table, force=False):
                 for x in range(w):
                     g[y][x] = 1 if (x + y * 2) % mod == 0 else 0
             table[cp] = pack(g)
+    # U+23FA (Claude Code's bullet) looks like the font's own black circle
+    if 0x25CF in table:
+        table[0x23FA] = table[0x25CF]
     if 0xFFFD not in table:
         g = blank()
         for y in range(2, h - 2):
@@ -205,6 +298,7 @@ def main(out):
     try:
         for label, w, h, px, base in TTF_SIZES:
             fw, fh, t = ttf_font(w, h, px, base)
+            t.update(sym_font(fw, fh, px, base, t))
             box_fix(fw, fh, t, True)
             fonts.append((label, fw, fh, t))
     except Exception as e:  # PIL or TTF missing: skip the tiny size
@@ -219,6 +313,10 @@ def main(out):
                 t.setdefault(cp, bits)
         except Exception as e:
             sys.stderr.write("mkfont: no Vietnamese fallback for %s (%s)\n" % (label, e))
+        try:
+            t.update(sym_font(w, h, px, base, t))
+        except Exception as e:
+            sys.stderr.write("mkfont: no symbol fallback for %s (%s)\n" % (label, e))
         fonts.append((label, w, h, t))
     if not fonts:
         sys.exit("mkfont: no fonts found")

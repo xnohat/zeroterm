@@ -131,15 +131,28 @@ static const uint8_t *wide_glyph(const struct font *f, uint32_t ch, struct wide 
     return NULL;
 }
 
+static void narrow_glyph(const struct font *f, int x, int y, uint32_t ch, uint16_t fg, uint16_t bg)
+{
+    const uint8_t *g = ch <= 0x20 ? NULL : glyph(f, ch);
+    int bpr = (f->w + 7) / 8;
+    if (!g && ch > 0x20) g = glyph(f, 0xFFFD);
+    if (x < 0 || y < 0 || x + f->w > fb_w || y + f->h > fb_h) return;
+    for (int r = 0; r < f->h; r++) {
+        uint16_t *p = fbp + (size_t)(y + r) * stride + x;
+        for (int i = 0; i < f->w; i++)
+            p[i] = (g && (g[r * bpr + (i >> 3)] & (0x80 >> (i & 7)))) ? fg : bg;
+    }
+}
+
 int fb_glyph(const struct font *f, int x, int y, uint32_t ch, uint16_t fg, uint16_t bg)
 {
     if (zt_wide(ch)) {
         struct wide *wd = NULL;
         const uint8_t *g = wide_glyph(f, ch, &wd);
         if (x < 0 || y < 0 || x + 2 * f->w > fb_w || y + f->h > fb_h) return 2;
-        if (!g) {
-            fb_glyph(f, x, y, ch == 0x3000 ? ' ' : 0xFFFD, fg, bg);
-            fb_glyph(f, x + f->w, y, ' ', fg, bg);
+        if (!g) {   /* no double-width bitmap: centre the narrow glyph (or U+FFFD) */
+            fb_fill(x, y, 2 * f->w, f->h, bg);
+            if (ch != 0x3000) narrow_glyph(f, x + f->w / 2, y, ch, fg, bg);
             return 2;
         }
         int bpr = (wd->gw + 7) / 8, sc = wd->scale;
@@ -153,15 +166,7 @@ int fb_glyph(const struct font *f, int x, int y, uint32_t ch, uint16_t fg, uint1
         }
         return 2;
     }
-    const uint8_t *g = ch <= 0x20 ? NULL : glyph(f, ch);
-    int bpr = (f->w + 7) / 8;
-    if (!g && ch > 0x20) g = glyph(f, 0xFFFD);
-    if (x < 0 || y < 0 || x + f->w > fb_w || y + f->h > fb_h) return 1;
-    for (int r = 0; r < f->h; r++) {
-        uint16_t *p = fbp + (size_t)(y + r) * stride + x;
-        for (int i = 0; i < f->w; i++)
-            p[i] = (g && (g[r * bpr + (i >> 3)] & (0x80 >> (i & 7)))) ? fg : bg;
-    }
+    narrow_glyph(f, x, y, ch, fg, bg);
     return 1;
 }
 
