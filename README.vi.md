@@ -120,15 +120,16 @@ Phím tắt của zeroterm đều dùng **Alt**, nên Ctrl+C, Ctrl+V… vẫn đ
 | **Alt+2** (hoặc Alt+=) | Chữ to hơn |
 | Ctrl+Shift+C / Ctrl+Shift+V | Giống Alt+S / Alt+V (quen tay từ máy tính) |
 | **Fn+H** | Bảng trợ giúp |
-| Fn+L / Fn+M | Cuộn lại / cuộn tới (ngoài vim, htop…) |
-| Shift + Fn+L / Fn+M | Cuộn lại kể cả khi đang trong vim, htop… |
-| Shift + Fn+F / Fn+X | Cuộn từng dòng |
+| **Alt+U** | Chế độ cuộn (phím đơn, xem [Cuộn lại màn hình](#cuộn-lại-màn-hình)) |
+| Fn+L / Fn+M | Cuộn lại / cuộn tới một trang (ngoài vim, htop…) |
+| Shift + Fn+L / Fn+M | Cuộn trang kể cả khi đang trong vim, less… |
+| Alt hoặc Shift + Fn+F / Fn+X | Cuộn từng dòng |
 
 **Trong bảng trợ giúp (Fn+H):**
 
 | Phím | Tác dụng |
 |---|---|
-| Q / S / V / 1 / 2 | Giống các phím tắt Alt ở trên |
+| Q / S / U / V / 1 / 2 | Giống các phím tắt Alt ở trên |
 | L | Đổi ngôn ngữ giao diện |
 | X | Thoát zeroterm |
 | Esc hoặc phím khác | Đóng bảng trợ giúp |
@@ -159,9 +160,22 @@ Khi đổi cỡ, zeroterm báo kích thước mới cho chương trình đang ch
 
 zeroterm giữ **600 dòng** đã trôi khỏi màn hình.
 
-- **Fn+L** (Page Up) / **Fn+M** (Page Down): cuộn từng trang. Khi đang ở trong chương trình toàn màn hình như vim, less, htop thì Page Up/Down được gửi cho chương trình đó; muốn cuộn lại thì giữ thêm **Shift**.
-- **Shift + Fn+F / Fn+X**: cuộn từng dòng.
-- Gõ phím bất kỳ, hoặc khi có output mới, màn hình tự về dòng cuối.
+- **Alt+U**: chế độ cuộn. Lùi lại một trang rồi nhận phím đơn, không cần giữ Fn:
+
+  | Phím | Tác dụng |
+  |---|---|
+  | F / K / ↑ | Lên một dòng |
+  | X / J / ↓ | Xuống một dòng |
+  | Z / B / U / PgUp | Lên một trang |
+  | C / Space / D / PgDn | Xuống một trang |
+  | G / Shift+G | Dòng cũ nhất / về cuối |
+  | Q / Esc / Enter | Thoát chế độ cuộn |
+  | phím khác | Thoát chế độ cuộn và gõ luôn phím đó |
+
+- **Fn+L** (Page Up) / **Fn+M** (Page Down): cuộn từng trang. Khi đang ở trong chương trình toàn màn hình như vim, less, htop thì Page Up/Down được gửi cho chương trình đó; muốn cuộn thì giữ thêm **Shift**.
+- **Alt** hoặc **Shift + Fn+F / Fn+X**: cuộn từng dòng.
+- Khi đang cuộn lại, góc trên bên trái hiện nhãn tím **SCROLL n/tổng** và mép phải có thanh cuộn. Chương trình in thêm chữ cũng không kéo bạn xuống nữa, nên vẫn đọc được trong lúc nó chạy. Gõ phím là về cuối.
+- Chương trình toàn màn hình (less, man, vim, htop…) không có lịch sử cuộn ở đây; bên trong chúng, phím cuộn gửi sự kiện cuộn chuột nếu chương trình dùng chuột, nếu không thì gửi mũi tên ↑/↓.
 
 ---
 

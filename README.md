@@ -120,15 +120,16 @@ All zeroterm shortcuts use **Alt**, so Ctrl+C, Ctrl+V, etc. still go to the prog
 | **Alt+2** (or Alt+=) | Bigger font |
 | Ctrl+Shift+C / Ctrl+Shift+V | Same as Alt+S / Alt+V (desktop habit) |
 | **Fn+H** | Help menu |
-| Fn+L / Fn+M | Scroll back / forward (outside vim, htop…) |
-| Shift + Fn+L / Fn+M | Scroll back even inside vim, htop… |
-| Shift + Fn+F / Fn+X | Scroll one line |
+| **Alt+U** | Scroll mode (single keys, see [Scrollback](#scrollback)) |
+| Fn+L / Fn+M | Scroll back / forward a page (outside vim, htop…) |
+| Shift + Fn+L / Fn+M | Scroll a page even inside vim, less… |
+| Alt or Shift + Fn+F / Fn+X | Scroll one line |
 
 **In the help menu (Fn+H):**
 
 | Key | Action |
 |---|---|
-| Q / S / V / 1 / 2 | Same as the Alt shortcuts above |
+| Q / S / U / V / 1 / 2 | Same as the Alt shortcuts above |
 | L | Change UI language |
 | X | Quit zeroterm |
 | Esc or any other key | Close the menu |
@@ -159,9 +160,22 @@ When the size changes, zeroterm notifies the running program (SIGWINCH), so vim,
 
 zeroterm keeps **600 lines** that scrolled off the screen.
 
-- **Fn+L** (Page Up) / **Fn+M** (Page Down): scroll a page. Inside full-screen programs such as vim, less or htop, Page Up/Down go to the program; hold **Shift** as well to scroll back instead.
-- **Shift + Fn+F / Fn+X**: scroll one line.
-- Any keypress or new output jumps back to the bottom.
+- **Alt+U**: scroll mode. Goes back one page and then takes single keys, no Fn needed:
+
+  | Key | Action |
+  |---|---|
+  | F / K / ↑ | One line up |
+  | X / J / ↓ | One line down |
+  | Z / B / U / PgUp | One page up |
+  | C / Space / D / PgDn | One page down |
+  | G / Shift+G | Oldest line / back to the bottom |
+  | Q / Esc / Enter | Leave scroll mode |
+  | any other key | Leave scroll mode and type that key |
+
+- **Fn+L** (Page Up) / **Fn+M** (Page Down): scroll a page. Inside full-screen programs such as vim, less or htop, Page Up/Down go to the program; hold **Shift** as well to scroll instead.
+- **Alt** or **Shift + Fn+F / Fn+X**: scroll one line.
+- While scrolled back, a purple **SCROLL n/total** label shows top-left and a scrollbar on the right edge. New output no longer pulls you down, so you can read while a program keeps printing. Typing a key goes back to the bottom.
+- Full-screen programs (less, man, vim, htop…) have no scrollback of their own here; inside them the scroll keys send mouse-wheel events if the program uses the mouse, otherwise ↑/↓ arrows.
 
 ---
 

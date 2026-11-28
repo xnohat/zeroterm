@@ -268,6 +268,8 @@ static void set_mode(struct term *t, int on)
                       for (int y = 0; y < t->rows; y++) clear_cells(t, y, 0, t->cols); }
             else { swap_screen(t, 0); restore_cursor(t); }
             break;
+        case 1000: case 1002: case 1003: t->mouse = on; break;
+        case 1006: t->mouse_sgr = on; break;
         case 2004: t->bracketed = on; break;
         } else if (t->priv == 0 && p == 4) t->insert = on;
     }
@@ -483,7 +485,7 @@ static void feed(struct term *t, uint32_t c)
 
 void term_write(struct term *t, const char *buf, int n)
 {
-    if (t->view) { t->view = 0; dirty_all(t); }
+    /* new output does not jump back down: sb_push keeps the viewed text still */
     for (int i = 0; i < n; i++) {
         unsigned char b = buf[i];
         if (t->u8left) {

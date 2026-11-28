@@ -16,11 +16,11 @@
 #include <unistd.h>
 #include "zt.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.1.2"
 #define HTTP_IDLE_MS (10 * 60 * 1000)
 #define FRAME_MS 16
 
-enum { MODE_TERM, MODE_SELECT, MODE_MENU, MODE_QR };
+enum { MODE_TERM, MODE_SELECT, MODE_MENU, MODE_QR, MODE_SCROLL };
 
 static struct term T;
 static int fi = 1, lang, cfg_port = 8080;
@@ -42,66 +42,76 @@ static int sel_x, sel_y, anc_x, anc_y, marking;    /* y is relative to the live 
 static const char *const lang_code[NLANG] = { "en", "vi", "zh", "ja", "ko" };
 const char *zt_lang(void) { return lang_code[lang]; }
 
-enum { S_COPIED, S_EMPTY, S_SELECT, S_NONET, S_NOQR, S_WEBOFF, S_WEBFAIL, S_BRIGHT, S_NSTR };
+enum { S_COPIED, S_EMPTY, S_SELECT, S_NONET, S_NOQR, S_WEBOFF, S_WEBFAIL, S_BRIGHT, S_SCROLL, S_NSTR };
 static const char *const str[NLANG][S_NSTR] = {
     { "Copied %d chars", "Clipboard is empty", "SELECT: v mark, Enter copy", "No network",
-      "QR library missing", "Web clipboard off", "Cannot start web server", "Brightness %d%%" },
+      "QR library missing", "Web clipboard off", "Cannot start web server", "Brightness %d%%",
+      "SCROLL: f x line  z c page  q exit" },
     { "Đã copy %d ký tự", "Clipboard trống", "CHỌN: v đánh dấu, Enter copy", "Không có mạng",
-      "Thiếu thư viện QR", "Đã tắt web clipboard", "Không mở được web server", "Độ sáng %d%%" },
+      "Thiếu thư viện QR", "Đã tắt web clipboard", "Không mở được web server", "Độ sáng %d%%",
+      "CUỘN: f x dòng  z c trang  q thoát" },
     { "已复制 %d 个字符", "剪贴板为空", "选择: v 标记, Enter 复制", "无网络",
-      "缺少 QR 库", "网页剪贴板已关闭", "无法启动网页服务", "亮度 %d%%" },
+      "缺少 QR 库", "网页剪贴板已关闭", "无法启动网页服务", "亮度 %d%%",
+      "滚动: f x 行  z c 页  q 退出" },
     { "%d 文字コピーしました", "クリップボードは空です", "選択: v マーク, Enter コピー", "ネットワークなし",
-      "QR ライブラリなし", "Web クリップボード停止", "Web サーバー起動失敗", "明るさ %d%%" },
+      "QR ライブラリなし", "Web クリップボード停止", "Web サーバー起動失敗", "明るさ %d%%",
+      "スクロール: f x 行  z c ページ  q 終了" },
     { "%d자 복사됨", "클립보드가 비어 있음", "선택: v 표시, Enter 복사", "네트워크 없음",
-      "QR 라이브러리 없음", "웹 클립보드 꺼짐", "웹 서버 시작 실패", "밝기 %d%%" },
+      "QR 라이브러리 없음", "웹 클립보드 꺼짐", "웹 서버 시작 실패", "밝기 %d%%",
+      "스크롤: f x 줄  z c 페이지  q 종료" },
 };
 #define TR(i) str[lang][i]
 
-static const char *const menu_txt[NLANG][10] = {
+static const char *const menu_txt[NLANG][11] = {
     { "zeroterm " VERSION "  [English]",
       "Alt+Q  QR / web clipboard",
       "Alt+S  Select & copy",
       "Alt+V  Paste",
       "Alt+1  Smaller text      Alt+2  Bigger text",
-      "Fn+L / Fn+M  Scroll back (PgUp/PgDn)",
+      "Fn+L/M  Page up/down   Alt+Fn+F/X  Line",
+      "Alt+U  Scroll mode (f x z c g G q)",
       "Tap Ctrl/Alt/Shift = applies to next key",
-      "Here: Q S V 1 2 · L language · X quit",
+      "Here: Q S U V 1 2 · L language · X quit",
       "Esc closes this help (Fn+H)", NULL },
     { "zeroterm " VERSION "  [Tiếng Việt]",
       "Alt+Q  QR / web clipboard",
       "Alt+S  Chọn & copy",
       "Alt+V  Dán",
       "Alt+1  Chữ nhỏ hơn       Alt+2  Chữ to hơn",
-      "Fn+L / Fn+M  Cuộn lại (PgUp/PgDn)",
+      "Fn+L/M  Cuộn trang   Alt+Fn+F/X  Từng dòng",
+      "Alt+U  Chế độ cuộn (f x z c g G q)",
       "Chạm Ctrl/Alt/Shift = áp cho phím kế tiếp",
-      "Tại đây: Q S V 1 2 · L ngôn ngữ · X thoát",
+      "Tại đây: Q S U V 1 2 · L ngôn ngữ · X thoát",
       "Esc đóng bảng này (Fn+H)", NULL },
     { "zeroterm " VERSION "  [中文]",
       "Alt+Q  二维码 / 网页剪贴板",
       "Alt+S  选择并复制",
       "Alt+V  粘贴",
       "Alt+1  缩小字体    Alt+2  放大字体",
-      "Fn+L / Fn+M  回滚 (PgUp/PgDn)",
+      "Fn+L/M  翻页   Alt+Fn+F/X  逐行",
+      "Alt+U  滚动模式 (f x z c g G q)",
       "单击 Ctrl/Alt/Shift = 作用于下一个键",
-      "此处: Q S V 1 2 · L 语言 · X 退出",
+      "此处: Q S U V 1 2 · L 语言 · X 退出",
       "Esc 关闭帮助 (Fn+H)", NULL },
     { "zeroterm " VERSION "  [日本語]",
       "Alt+Q  QR / Web クリップボード",
       "Alt+S  選択してコピー",
       "Alt+V  貼り付け",
       "Alt+1  文字を小さく  Alt+2  文字を大きく",
-      "Fn+L / Fn+M  スクロール (PgUp/PgDn)",
+      "Fn+L/M  ページ   Alt+Fn+F/X  1 行",
+      "Alt+U  スクロールモード (f x z c g G q)",
       "Ctrl/Alt/Shift を単押し = 次のキーに適用",
-      "ここで: Q S V 1 2 · L 言語 · X 終了",
+      "ここで: Q S U V 1 2 · L 言語 · X 終了",
       "Esc でヘルプを閉じる (Fn+H)", NULL },
     { "zeroterm " VERSION "  [한국어]",
       "Alt+Q  QR / 웹 클립보드",
       "Alt+S  선택 및 복사",
       "Alt+V  붙여넣기",
       "Alt+1  글자 작게    Alt+2  글자 크게",
-      "Fn+L / Fn+M  스크롤 (PgUp/PgDn)",
+      "Fn+L/M  페이지   Alt+Fn+F/X  한 줄",
+      "Alt+U  스크롤 모드 (f x z c g G q)",
       "Ctrl/Alt/Shift 한 번 누름 = 다음 키에 적용",
-      "여기서: Q S V 1 2 · L 언어 · X 종료",
+      "여기서: Q S U V 1 2 · L 언어 · X 종료",
       "Esc 도움말 닫기 (Fn+H)", NULL },
 };
 
@@ -288,6 +298,14 @@ static void draw_badge(void)
 static void render(void)
 {
     const uint16_t deffg = rgb565(214, 214, 214), defbg = 0;
+    static int last_view = -1, last_sb = -1, last_scroll = -1;
+    int scrolling = mode == MODE_SCROLL || T.view;
+    /* the scroll indicator moves: repaint everything under it */
+    if (T.view != last_view || (mode == MODE_SCROLL) != last_scroll || (scrolling && T.sb_len != last_sb)) {
+        memset(cache, 0xFF, sizeof cache);
+        full = 1;
+        last_view = T.view; last_sb = T.sb_len; last_scroll = mode == MODE_SCROLL;
+    }
     if (full) {     /* overlays may have left pixels outside the cell grid */
         int gw = T.cols * F->w, gh = T.rows * F->h;
         fb_fill(0, 0, fb_w, oy, 0);
@@ -330,6 +348,22 @@ static void render(void)
             fb_glyph(F, px, py, wide || !zt_wide(c.ch) ? c.ch : ' ', fg, bg);
             if (c.attr & A_UNDER) fb_fill(px, py + F->h - 1, F->w * (1 + wide), 1, fg);
             x += wide;
+        }
+    }
+    if (scrolling) {
+        char label[32];
+        uint16_t bg = rgb565(150, 80, 200);
+        if (T.altscreen) snprintf(label, sizeof label, "SCROLL");
+        else snprintf(label, sizeof label, "SCROLL %d/%d", T.view, T.sb_len);
+        int w = (int)strlen(label) * UI->w + 6;
+        fb_fill(0, 0, w, UI->h + 2, bg);
+        fb_text(UI, 3, 1, label, 0xFFFF, bg);
+        if (!T.altscreen && T.sb_len > 0) {     /* scrollbar on the right edge */
+            int total = T.sb_len + T.rows, bh = fb_h * T.rows / total;
+            if (bh < 6) bh = 6;
+            int by = (fb_h - bh) * (T.sb_len - T.view) / T.sb_len;
+            fb_fill(fb_w - 3, 0, 3, fb_h, rgb565(50, 50, 60));
+            fb_fill(fb_w - 3, by, 3, bh, rgb565(190, 140, 240));
         }
     }
     if (toast_until) {
@@ -547,12 +581,15 @@ static int system_key(int k)
     return 0;
 }
 
+static void scroll_start(void);
+
 /* returns 1 when the key was an application shortcut */
 static int shortcut(int c)
 {
     switch (c) {
     case 'q': do_qr(); return 1;
     case 's': sel_start(); return 1;
+    case 'u': scroll_start(); return 1;
     case 'v': if (mode != MODE_TERM) set_mode(MODE_TERM); do_paste(); return 1;
     case '1': case '-': if (mode != MODE_TERM) set_mode(MODE_TERM); apply_font(fi - 1, 1); return 1;
     case '2': case '=': case '+': if (mode != MODE_TERM) set_mode(MODE_TERM); apply_font(fi + 1, 1); return 1;
@@ -601,11 +638,60 @@ static void send_key(struct keyev k)
     pty_write(b, n);
 }
 
+/* Scroll by d lines (positive = back in history). Full-screen apps have no
+ * scrollback, so they get mouse-wheel reports, or arrow keys if they don't
+ * track the mouse (like xterm's alternate-scroll mode). */
+static void scroll_by(int d)
+{
+    if (!T.altscreen) { term_scroll_view(&T, d); need = 1; return; }
+    int up = d > 0, n = up ? d : -d;
+    if (T.mouse) {
+        char b[32];
+        int x = T.cols / 2 + 1, y = T.rows / 2 + 1, l;
+        n = (n + 2) / 3;    /* one notch scrolls about three lines */
+        for (int i = 0; i < n; i++) {
+            if (T.mouse_sgr) l = snprintf(b, sizeof b, "\033[<%d;%d;%dM", up ? 64 : 65, x, y);
+            else l = snprintf(b, sizeof b, "\033[M%c%c%c", 32 + (up ? 64 : 65), 32 + x, 32 + y);
+            pty_write(b, l);
+        }
+    } else {
+        for (int i = 0; i < n; i++) send_key((struct keyev){ up ? K_UP : K_DOWN, 0 });
+    }
+}
+
+static void scroll_start(void)
+{
+    set_mode(MODE_SCROLL);
+    scroll_by(T.rows - 1);
+    toast(TR(S_SCROLL), 2500);
+}
+
+static void on_key(struct keyev k);
+
+static void scroll_key(struct keyev k)
+{
+    int page = T.rows - 1;
+    switch (k.key) {
+    case K_UP: case 'f': case 'k': scroll_by(1); break;
+    case K_DOWN: case 'x': case 'j': scroll_by(-1); break;
+    case K_PGUP: case K_LEFT: case 'z': case 'b': case 'u': scroll_by(page); break;
+    case K_PGDN: case K_RIGHT: case 'c': case ' ': case 'd': scroll_by(-page); break;
+    case K_HOME: case 'g': if (!T.altscreen) scroll_by(T.sb_len); break;
+    case K_END: case 'G': if (!T.altscreen) scroll_by(-T.view); break;
+    case 27: case 'q': case '\r': T.view = 0; set_mode(MODE_TERM); break;
+    default:    /* anything else leaves scroll mode and is typed normally */
+        T.view = 0;
+        set_mode(MODE_TERM);
+        on_key(k);
+    }
+}
+
 static void on_key(struct keyev k)
 {
     int c = k.key, lower = (c >= 'A' && c <= 'Z') ? c + 32 : c;
     if (system_key(c)) return;
     if (mode == MODE_SELECT) { sel_key(k); return; }
+    if (mode == MODE_SCROLL) { scroll_key(k); return; }
     if (mode == MODE_QR) {
         if (lower == 'x') { http_stop(); set_mode(MODE_TERM); toast(TR(S_WEBOFF), 1200); }
         else set_mode(MODE_TERM);
@@ -625,13 +711,11 @@ static void on_key(struct keyev k)
     }
     /* scrollback: Shift+PgUp/PgDn always, plain PgUp/PgDn outside full-screen apps */
     if ((c == K_PGUP || c == K_PGDN) && ((k.mods & M_SHIFT) || !T.altscreen) && !(k.mods & (M_CTRL | M_ALT))) {
-        term_scroll_view(&T, c == K_PGUP ? T.rows - 1 : -(T.rows - 1));
-        need = 1;
+        scroll_by(c == K_PGUP ? T.rows - 1 : -(T.rows - 1));
         return;
     }
-    if ((c == K_UP || c == K_DOWN) && k.mods == M_SHIFT) {
-        term_scroll_view(&T, c == K_UP ? 1 : -1);
-        need = 1;
+    if ((c == K_UP || c == K_DOWN) && (k.mods == M_SHIFT || k.mods == M_ALT)) {
+        scroll_by(c == K_UP ? 1 : -1);
         return;
     }
     if (T.view) { T.view = 0; need = 1; }

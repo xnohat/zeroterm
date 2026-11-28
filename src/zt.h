@@ -32,6 +32,7 @@ struct term {
     int top, bot;               /* scroll region, inclusive */
     int wrapnext, cursor_on, altscreen, insert, origin, autowrap;
     int appcursor, appkeypad, bracketed;
+    int mouse, mouse_sgr;       /* app asked for mouse reports (1000/1002/1003, 1006) */
     struct cell pen;
     int sx, sy; struct cell spen;   /* saved cursor */
     int g[2], gsel;             /* charsets: 0 = ASCII, 1 = DEC graphics */
