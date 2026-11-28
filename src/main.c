@@ -18,7 +18,7 @@
 #include <unistd.h>
 #include "zt.h"
 
-#define VERSION "0.1.4"
+#define VERSION "0.1.5"
 #define HTTP_IDLE_MS (10 * 60 * 1000)
 #define FRAME_MS 16
 
@@ -48,23 +48,23 @@ enum { S_COPIED, S_EMPTY, S_SELECT, S_NONET, S_NOQR, S_WEBOFF, S_WEBFAIL, S_BRIG
 static const char *const str[NLANG][S_NSTR] = {
     { "Copied %d chars", "Clipboard is empty", "SELECT: v mark, Enter copy", "No network",
       "QR library missing", "Web clipboard off", "Cannot start web server", "Brightness %d%%",
-      "SCROLL: f x line  z c page  / search  q exit",
+      "f x line  z c page  / find  < > match  q exit",
       "Pattern not found", "Search wrapped" },
     { "Đã copy %d ký tự", "Clipboard trống", "CHỌN: v đánh dấu, Enter copy", "Không có mạng",
       "Thiếu thư viện QR", "Đã tắt web clipboard", "Không mở được web server", "Độ sáng %d%%",
-      "CUỘN: f x dòng  z c trang  / tìm  q thoát",
+      "f x dòng  z c trang  / tìm  < > kết quả  q thoát",
       "Không tìm thấy", "Đã tìm lại từ đầu" },
     { "已复制 %d 个字符", "剪贴板为空", "选择: v 标记, Enter 复制", "无网络",
       "缺少 QR 库", "网页剪贴板已关闭", "无法启动网页服务", "亮度 %d%%",
-      "滚动: f x 行  z c 页  / 搜索  q 退出",
+      "f x 行  z c 页  / 搜索  < > 结果  q 退出",
       "未找到", "已从另一端继续搜索" },
     { "%d 文字コピーしました", "クリップボードは空です", "選択: v マーク, Enter コピー", "ネットワークなし",
       "QR ライブラリなし", "Web クリップボード停止", "Web サーバー起動失敗", "明るさ %d%%",
-      "スクロール: f x 行  z c ページ  / 検索  q 終了",
+      "f x 行  z c ページ  / 検索  < > 結果  q 終了",
       "見つかりません", "反対側から再検索しました" },
     { "%d자 복사됨", "클립보드가 비어 있음", "선택: v 표시, Enter 복사", "네트워크 없음",
       "QR 라이브러리 없음", "웹 클립보드 꺼짐", "웹 서버 시작 실패", "밝기 %d%%",
-      "스크롤: f x 줄  z c 페이지  / 검색  q 종료",
+      "f x 줄  z c 페이지  / 검색  < > 결과  q 종료",
       "찾을 수 없음", "반대쪽부터 다시 검색함" },
 };
 #define TR(i) str[lang][i]
@@ -76,7 +76,7 @@ static const char *const menu_txt[NLANG][11] = {
       "Alt+V  Paste",
       "Alt+1  Smaller text      Alt+2  Bigger text",
       "Fn+L/M  Page up/down   Alt+Fn+F/X  Line",
-      "Alt+U  Scroll   Alt+F  Search (/ ? n N)",
+      "Alt+U  Scroll   Alt+F  Search (/ ? < >)",
       "Tap Ctrl/Alt/Shift = applies to next key",
       "Here: Q S U F V 1 2 · L language · X quit",
       "Esc closes this help (Fn+H)", NULL },
@@ -86,7 +86,7 @@ static const char *const menu_txt[NLANG][11] = {
       "Alt+V  Dán",
       "Alt+1  Chữ nhỏ hơn       Alt+2  Chữ to hơn",
       "Fn+L/M  Cuộn trang   Alt+Fn+F/X  Từng dòng",
-      "Alt+U  Cuộn   Alt+F  Tìm kiếm (/ ? n N)",
+      "Alt+U  Cuộn   Alt+F  Tìm kiếm (/ ? < >)",
       "Chạm Ctrl/Alt/Shift = áp cho phím kế tiếp",
       "Tại đây: Q S U F V 1 2 · L ngôn ngữ · X thoát",
       "Esc đóng bảng này (Fn+H)", NULL },
@@ -96,7 +96,7 @@ static const char *const menu_txt[NLANG][11] = {
       "Alt+V  粘贴",
       "Alt+1  缩小字体    Alt+2  放大字体",
       "Fn+L/M  翻页   Alt+Fn+F/X  逐行",
-      "Alt+U  滚动   Alt+F  搜索 (/ ? n N)",
+      "Alt+U  滚动   Alt+F  搜索 (/ ? < >)",
       "单击 Ctrl/Alt/Shift = 作用于下一个键",
       "此处: Q S U F V 1 2 · L 语言 · X 退出",
       "Esc 关闭帮助 (Fn+H)", NULL },
@@ -106,7 +106,7 @@ static const char *const menu_txt[NLANG][11] = {
       "Alt+V  貼り付け",
       "Alt+1  文字を小さく  Alt+2  文字を大きく",
       "Fn+L/M  ページ   Alt+Fn+F/X  1 行",
-      "Alt+U  スクロール   Alt+F  検索 (/ ? n N)",
+      "Alt+U  スクロール   Alt+F  検索 (/ ? < >)",
       "Ctrl/Alt/Shift を単押し = 次のキーに適用",
       "ここで: Q S U F V 1 2 · L 言語 · X 終了",
       "Esc でヘルプを閉じる (Fn+H)", NULL },
@@ -116,7 +116,7 @@ static const char *const menu_txt[NLANG][11] = {
       "Alt+V  붙여넣기",
       "Alt+1  글자 작게    Alt+2  글자 크게",
       "Fn+L/M  페이지   Alt+Fn+F/X  한 줄",
-      "Alt+U  스크롤   Alt+F  검색 (/ ? n N)",
+      "Alt+U  스크롤   Alt+F  검색 (/ ? < >)",
       "Ctrl/Alt/Shift 한 번 누름 = 다음 키에 적용",
       "여기서: Q S U F V 1 2 · L 언어 · X 종료",
       "Esc 도움말 닫기 (Fn+H)", NULL },
@@ -856,6 +856,14 @@ static void search_open(int dir)
     invalidate();
 }
 
+static void search_step(int dir)
+{
+    if (!re_ok) return;
+    if (search_go(dir)) search_show();
+    else toast(TR(S_NOTFOUND), 1200);
+    invalidate();
+}
+
 static void prompt_key(struct keyev k)
 {
     int c = k.key;
@@ -870,6 +878,13 @@ static void prompt_key(struct keyev k)
         prompt = 0;
         if (sqlen && (!re_ok || !s_total)) toast(TR(S_NOTFOUND), 1200);
         invalidate();
+        return;
+    }
+    if (c == '<' || c == '>') {     /* step through matches without leaving the prompt */
+        search_step(c == '<' ? 1 : -1);
+        /* further typing continues from here, keeping the current match */
+        s_oline = s_line; s_ox = s_x0 + s_dir;
+        s_oview = T.view;
         return;
     }
     if (c == 127 || c == '\b') {
@@ -897,12 +912,9 @@ static void scroll_key(struct keyev k)
     switch (k.key) {
     case '/': search_open(1); break;
     case '?': search_open(-1); break;
-    case 'n': case 'N':
-        if (!re_ok) break;
-        if (search_go(k.key == 'n' ? s_dir : -s_dir)) search_show();
-        else toast(TR(S_NOTFOUND), 1200);
-        invalidate();
-        break;
+    case 'n': case 'N': search_step(k.key == 'n' ? s_dir : -s_dir); break;
+    case '<': search_step(1); break;       /* towards older lines */
+    case '>': search_step(-1); break;      /* towards newer lines */
     case K_UP: case 'f': case 'k': scroll_by(1); break;
     case K_DOWN: case 'x': case 'j': scroll_by(-1); break;
     case K_PGUP: case K_LEFT: case 'z': case 'b': case 'u': scroll_by(page); break;

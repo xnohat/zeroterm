@@ -135,6 +135,20 @@ All zeroterm shortcuts use **Alt**, so Ctrl+C, Ctrl+V, etc. still go to the prog
 | X | Quit zeroterm |
 | Esc or any other key | Close the menu |
 
+### Alt shortcuts taken from bash
+
+zeroterm keeps Alt+Q, S, U, F, V, 1, 2 for itself, so bash (readline) never sees them. Two of them are useful in bash:
+
+- **Alt+F** (`forward-word`) moves the cursor to the end of the next word of the command you are typing. With the cursor at the start of `git commit -m "fix scroll"`, each press goes `git|` → `git commit|` → `git commit -m|` → `"fix|` …. Letters and digits form a word; spaces, `-`, `"`, `/` and `.` break it.
+- **Alt+U** (`upcase-word`) turns the rest of the current word upper-case (`hello` → `HELLO`).
+
+Related readline keys that still go to bash: **Alt+B** back a word, **Alt+D** delete the next word, **Alt+Backspace** delete the previous word, **Ctrl+A / Ctrl+E** start / end of the line.
+
+To still use the taken ones:
+
+1. **Tap Esc, then the letter.** Readline treats Esc followed by a key exactly like Alt + that key, so Esc F = forward-word and Esc U = upcase-word.
+2. **Ctrl + Fn+C / Ctrl + Fn+Z** (Ctrl+→ / Ctrl+←) jump a word forward / back; Debian's `/etc/inputrc` binds them by default.
+
 ---
 
 ## Font size
@@ -172,13 +186,14 @@ zeroterm keeps **600 lines** that scrolled off the screen.
   | G / Shift+G | Oldest line / back to the bottom |
   | / or ? | Search older / newer lines |
   | N / Shift+N | Next match / previous match |
+  | < / > | Match above (older) / below (newer) |
   | Q / Esc / Enter | Leave scroll mode |
   | any other key | Leave scroll mode and type that key |
 
 - **Fn+L** (Page Up) / **Fn+M** (Page Down): scroll a page. Inside full-screen programs such as vim, less or htop, Page Up/Down go to the program; hold **Shift** as well to scroll instead.
 - **Alt** or **Shift + Fn+F / Fn+X**: scroll one line.
 - While scrolled back, a purple **SCROLL n/total** label shows top-left and a scrollbar on the right edge. New output no longer pulls you down, so you can read while a program keeps printing. Typing a key goes back to the bottom.
-- **Search:** press **/** in scroll mode, or **Alt+F** from anywhere. Type a keyword or an extended regex (POSIX ERE plus `\w \s \b \< \> \d`); results update as you type. Every match on screen is highlighted yellow, the current one orange, and the label shows `[3/17]`. **Enter** keeps the search (then **n / N** jump between matches), **Esc** cancels, **Backspace** on an empty line cancels, **Ctrl+U** clears. Lower-case text matches any case; an upper-case letter makes it case-sensitive. Text typed without accents also matches accented letters, so `tieng viet` finds "tiếng việt" (`d` finds "đ"); type the accents to match them exactly. The search wraps around at the end. The prompt turns red while the regex is invalid. Examples: `error`, `warn|fail`, `^\$ `, `[0-9]+ files`, `\bfoo\w*`.
+- **Search:** press **/** in scroll mode, or **Alt+F** from anywhere. Type a keyword or an extended regex (POSIX ERE plus `\w \s \b \< \> \d`); results update as you type. Every match on screen is highlighted yellow, the current one orange, and the label shows `[3/17]`. **<** jumps to the match above (older), **>** to the match below (newer), both while typing and after Enter; to search for a literal `<` or `>` write `[<]` or `[>]`. **Enter** keeps the search (then **n / N** or **< / >** jump between matches), **Esc** cancels, **Backspace** on an empty line cancels, **Ctrl+U** clears. Lower-case text matches any case; an upper-case letter makes it case-sensitive. Text typed without accents also matches accented letters, so `tieng viet` finds "tiếng việt" (`d` finds "đ"); type the accents to match them exactly. The search wraps around at the end. The prompt turns red while the regex is invalid. Examples: `error`, `warn|fail`, `^\$ `, `[0-9]+ files`, `\bfoo\w*`.
 - Full-screen programs (less, man, vim, htop…) have no scrollback of their own here; inside them the scroll keys send mouse-wheel events if the program uses the mouse, otherwise ↑/↓ arrows.
 
 ---

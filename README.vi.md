@@ -135,6 +135,20 @@ Phím tắt của zeroterm đều dùng **Alt**, nên Ctrl+C, Ctrl+V… vẫn đ
 | X | Thoát zeroterm |
 | Esc hoặc phím khác | Đóng bảng trợ giúp |
 
+### Các phím Alt bị lấy khỏi bash
+
+zeroterm giữ Alt+Q, S, U, F, V, 1, 2 cho mình, nên bash (readline) không nhận được các phím này. Có hai phím hay dùng trong bash:
+
+- **Alt+F** (`forward-word`): đưa con trỏ tới cuối từ kế tiếp của lệnh đang gõ. Con trỏ ở đầu `git commit -m "sua loi"`, mỗi lần bấm nhảy `git|` → `git commit|` → `git commit -m|` → `"sua|` …. Chữ và số là một từ; dấu cách, `-`, `"`, `/`, `.` là chỗ ngắt.
+- **Alt+U** (`upcase-word`): viết hoa phần còn lại của từ (`hello` → `HELLO`).
+
+Các phím readline cùng nhóm vẫn dùng bình thường: **Alt+B** lùi một từ, **Alt+D** xóa từ phía sau, **Alt+Backspace** xóa từ phía trước, **Ctrl+A / Ctrl+E** về đầu / cuối dòng.
+
+Muốn dùng lại hai phím bị lấy:
+
+1. **Bấm Esc, thả ra, rồi bấm chữ.** Readline hiểu Esc + phím giống hệt Alt + phím đó: Esc F = nhảy tới một từ, Esc U = viết hoa từ.
+2. **Ctrl + Fn+C / Ctrl + Fn+Z** (Ctrl+→ / Ctrl+←): nhảy tới / lùi một từ; `/etc/inputrc` của Debian đã gán sẵn.
+
 ---
 
 ## Cỡ chữ
@@ -172,13 +186,14 @@ zeroterm giữ **600 dòng** đã trôi khỏi màn hình.
   | G / Shift+G | Dòng cũ nhất / về cuối |
   | / hoặc ? | Tìm lên dòng cũ hơn / xuống dòng mới hơn |
   | N / Shift+N | Kết quả kế tiếp / kết quả trước |
+  | < / > | Kết quả phía trên (cũ hơn) / phía dưới (mới hơn) |
   | Q / Esc / Enter | Thoát chế độ cuộn |
   | phím khác | Thoát chế độ cuộn và gõ luôn phím đó |
 
 - **Fn+L** (Page Up) / **Fn+M** (Page Down): cuộn từng trang. Khi đang ở trong chương trình toàn màn hình như vim, less, htop thì Page Up/Down được gửi cho chương trình đó; muốn cuộn thì giữ thêm **Shift**.
 - **Alt** hoặc **Shift + Fn+F / Fn+X**: cuộn từng dòng.
 - Khi đang cuộn lại, góc trên bên trái hiện nhãn tím **SCROLL n/tổng** và mép phải có thanh cuộn. Chương trình in thêm chữ cũng không kéo bạn xuống nữa, nên vẫn đọc được trong lúc nó chạy. Gõ phím là về cuối.
-- **Tìm kiếm:** bấm **/** trong chế độ cuộn, hoặc **Alt+F** ở bất kỳ đâu. Gõ từ khóa hoặc regex mở rộng (POSIX ERE, thêm `\w \s \b \< \> \d`); kết quả cập nhật ngay khi gõ. Mọi chỗ khớp trên màn hình được tô vàng, chỗ đang chọn tô cam, nhãn hiện `[3/17]`. **Enter** giữ kết quả (sau đó **n / N** nhảy qua lại), **Esc** hủy, **Backspace** khi ô trống cũng hủy, **Ctrl+U** xóa ô. Gõ chữ thường thì không phân biệt hoa thường; có chữ hoa thì phân biệt. Gõ không dấu thì tìm được cả chữ có dấu: `tieng viet` khớp "tiếng việt", `d` khớp "đ"; gõ có dấu thì chỉ khớp đúng dấu đó. Tìm hết thì quay vòng lại. Regex sai thì ô tìm chuyển đỏ. Ví dụ: `error`, `warn|fail`, `^\$ `, `[0-9]+ files`, `\bfoo\w*`.
+- **Tìm kiếm:** bấm **/** trong chế độ cuộn, hoặc **Alt+F** ở bất kỳ đâu. Gõ từ khóa hoặc regex mở rộng (POSIX ERE, thêm `\w \s \b \< \> \d`); kết quả cập nhật ngay khi gõ. Mọi chỗ khớp trên màn hình được tô vàng, chỗ đang chọn tô cam, nhãn hiện `[3/17]`. **<** nhảy tới chỗ khớp phía trên (cũ hơn), **>** tới chỗ khớp phía dưới (mới hơn), dùng được cả khi đang gõ lẫn sau Enter; muốn tìm đúng ký tự `<` hoặc `>` thì viết `[<]` hoặc `[>]`. **Enter** giữ kết quả (sau đó **n / N** hoặc **< / >** nhảy qua lại), **Esc** hủy, **Backspace** khi ô trống cũng hủy, **Ctrl+U** xóa ô. Gõ chữ thường thì không phân biệt hoa thường; có chữ hoa thì phân biệt. Gõ không dấu thì tìm được cả chữ có dấu: `tieng viet` khớp "tiếng việt", `d` khớp "đ"; gõ có dấu thì chỉ khớp đúng dấu đó. Tìm hết thì quay vòng lại. Regex sai thì ô tìm chuyển đỏ. Ví dụ: `error`, `warn|fail`, `^\$ `, `[0-9]+ files`, `\bfoo\w*`.
 - Chương trình toàn màn hình (less, man, vim, htop…) không có lịch sử cuộn ở đây; bên trong chúng, phím cuộn gửi sự kiện cuộn chuột nếu chương trình dùng chuột, nếu không thì gửi mũi tên ↑/↓.
 
 ---
