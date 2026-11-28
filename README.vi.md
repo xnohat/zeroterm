@@ -31,6 +31,7 @@ Terminal siêu nhẹ cho **M5Stack CardputerZero** (màn hình 320×170, bàn ph
 14. [Cấu trúc mã nguồn](#cấu-trúc-mã-nguồn)
 15. [Xử lý sự cố](#xử-lý-sự-cố)
 16. [Bảo mật](#bảo-mật)
+17. [Tài liệu tham khảo](#tài-liệu-tham-khảo)
 
 ---
 
@@ -406,3 +407,13 @@ Thiết kế cho máy yếu:
 - Lịch sử clipboard lưu dưới dạng văn bản thường trong `~/.local/share/zeroterm/clip` (quyền `0700`).
 - Chương trình trong terminal **không đọc được** clipboard qua OSC 52 (chỉ ghi được), để tránh lộ dữ liệu.
 
+
+---
+
+## Tài liệu tham khảo
+
+- [Tài liệu CardputerZero (cardputer.cc)](https://cardputer.cc/#/documents)
+- [Tài liệu M5Stack CardputerZero](https://docs.m5stack.com/en/CardputerZero)
+- [CardputerZero/Template](https://github.com/CardputerZero/Template): template app chính thức
+- [m5stack-cardputer-zero-app-guide](https://github.com/Prophet60191/m5stack-cardputer-zero-app-guide): hướng dẫn viết app
+- [m5stack-cardputer-zero-app-shell](https://github.com/Prophet60191/m5stack-cardputer-zero-app-shell): ví dụ app shell

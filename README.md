@@ -31,6 +31,7 @@ A tiny terminal for the **M5Stack CardputerZero** (320×170 screen, 46-key keybo
 14. [Source layout](#source-layout)
 15. [Troubleshooting](#troubleshooting)
 16. [Security](#security)
+17. [References](#references)
 
 ---
 
@@ -405,3 +406,13 @@ Designed for a weak machine:
 - The page can **type into the terminal**: anyone with the link can run commands as your user. Don't share the link or QR code, and stop the server (Alt+Q then X) when done.
 - Clipboard history is stored as plain text in `~/.local/share/zeroterm/clip` (mode `0700`).
 - Programs in the terminal **cannot read** the clipboard via OSC 52 (write only), to avoid leaking data.
+
+---
+
+## References
+
+- [CardputerZero documentation (cardputer.cc)](https://cardputer.cc/#/documents)
+- [M5Stack CardputerZero docs](https://docs.m5stack.com/en/CardputerZero)
+- [CardputerZero/Template](https://github.com/CardputerZero/Template): official app template
+- [m5stack-cardputer-zero-app-guide](https://github.com/Prophet60191/m5stack-cardputer-zero-app-guide): app development guide
+- [m5stack-cardputer-zero-app-shell](https://github.com/Prophet60191/m5stack-cardputer-zero-app-shell): app shell example
