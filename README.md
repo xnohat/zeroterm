@@ -121,6 +121,7 @@ All zeroterm shortcuts use **Alt**, so Ctrl+C, Ctrl+V, etc. still go to the prog
 | Ctrl+Shift+C / Ctrl+Shift+V | Same as Alt+S / Alt+V (desktop habit) |
 | **Fn+H** | Help menu |
 | **Alt+U** | Scroll mode (single keys, see [Scrollback](#scrollback)) |
+| **Alt+F** | Search the scrollback (keyword or regex) |
 | Fn+L / Fn+M | Scroll back / forward a page (outside vim, htop…) |
 | Shift + Fn+L / Fn+M | Scroll a page even inside vim, less… |
 | Alt or Shift + Fn+F / Fn+X | Scroll one line |
@@ -129,7 +130,7 @@ All zeroterm shortcuts use **Alt**, so Ctrl+C, Ctrl+V, etc. still go to the prog
 
 | Key | Action |
 |---|---|
-| Q / S / U / V / 1 / 2 | Same as the Alt shortcuts above |
+| Q / S / U / F / V / 1 / 2 | Same as the Alt shortcuts above |
 | L | Change UI language |
 | X | Quit zeroterm |
 | Esc or any other key | Close the menu |
@@ -169,12 +170,15 @@ zeroterm keeps **600 lines** that scrolled off the screen.
   | Z / B / U / PgUp | One page up |
   | C / Space / D / PgDn | One page down |
   | G / Shift+G | Oldest line / back to the bottom |
+  | / or ? | Search older / newer lines |
+  | N / Shift+N | Next match / previous match |
   | Q / Esc / Enter | Leave scroll mode |
   | any other key | Leave scroll mode and type that key |
 
 - **Fn+L** (Page Up) / **Fn+M** (Page Down): scroll a page. Inside full-screen programs such as vim, less or htop, Page Up/Down go to the program; hold **Shift** as well to scroll instead.
 - **Alt** or **Shift + Fn+F / Fn+X**: scroll one line.
 - While scrolled back, a purple **SCROLL n/total** label shows top-left and a scrollbar on the right edge. New output no longer pulls you down, so you can read while a program keeps printing. Typing a key goes back to the bottom.
+- **Search:** press **/** in scroll mode, or **Alt+F** from anywhere. Type a keyword or an extended regex (POSIX ERE plus `\w \s \b \< \> \d`); results update as you type. Every match on screen is highlighted yellow, the current one orange, and the label shows `[3/17]`. **Enter** keeps the search (then **n / N** jump between matches), **Esc** cancels, **Backspace** on an empty line cancels, **Ctrl+U** clears. Lower-case text matches any case; an upper-case letter makes it case-sensitive. Text typed without accents also matches accented letters, so `tieng viet` finds "tiếng việt" (`d` finds "đ"); type the accents to match them exactly. The search wraps around at the end. The prompt turns red while the regex is invalid. Examples: `error`, `warn|fail`, `^\$ `, `[0-9]+ files`, `\bfoo\w*`.
 - Full-screen programs (less, man, vim, htop…) have no scrollback of their own here; inside them the scroll keys send mouse-wheel events if the program uses the mouse, otherwise ↑/↓ arrows.
 
 ---

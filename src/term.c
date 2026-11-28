@@ -31,6 +31,7 @@ static void sb_push(struct term *t, const struct cell *row)
     if (!t->sb) return;
     memcpy(t->sb[t->sb_head], row, sizeof(struct cell) * MAXCOLS);
     t->sb_head = (t->sb_head + 1) % SCROLLBACK;
+    t->nlines++;
     if (t->sb_len < SCROLLBACK) t->sb_len++;
     if (t->view && t->view < t->sb_len) t->view++;  /* keep the viewed text still */
 }

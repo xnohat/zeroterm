@@ -121,6 +121,7 @@ Phím tắt của zeroterm đều dùng **Alt**, nên Ctrl+C, Ctrl+V… vẫn đ
 | Ctrl+Shift+C / Ctrl+Shift+V | Giống Alt+S / Alt+V (quen tay từ máy tính) |
 | **Fn+H** | Bảng trợ giúp |
 | **Alt+U** | Chế độ cuộn (phím đơn, xem [Cuộn lại màn hình](#cuộn-lại-màn-hình)) |
+| **Alt+F** | Tìm trong lịch sử cuộn (từ khóa hoặc regex) |
 | Fn+L / Fn+M | Cuộn lại / cuộn tới một trang (ngoài vim, htop…) |
 | Shift + Fn+L / Fn+M | Cuộn trang kể cả khi đang trong vim, less… |
 | Alt hoặc Shift + Fn+F / Fn+X | Cuộn từng dòng |
@@ -129,7 +130,7 @@ Phím tắt của zeroterm đều dùng **Alt**, nên Ctrl+C, Ctrl+V… vẫn đ
 
 | Phím | Tác dụng |
 |---|---|
-| Q / S / U / V / 1 / 2 | Giống các phím tắt Alt ở trên |
+| Q / S / U / F / V / 1 / 2 | Giống các phím tắt Alt ở trên |
 | L | Đổi ngôn ngữ giao diện |
 | X | Thoát zeroterm |
 | Esc hoặc phím khác | Đóng bảng trợ giúp |
@@ -169,12 +170,15 @@ zeroterm giữ **600 dòng** đã trôi khỏi màn hình.
   | Z / B / U / PgUp | Lên một trang |
   | C / Space / D / PgDn | Xuống một trang |
   | G / Shift+G | Dòng cũ nhất / về cuối |
+  | / hoặc ? | Tìm lên dòng cũ hơn / xuống dòng mới hơn |
+  | N / Shift+N | Kết quả kế tiếp / kết quả trước |
   | Q / Esc / Enter | Thoát chế độ cuộn |
   | phím khác | Thoát chế độ cuộn và gõ luôn phím đó |
 
 - **Fn+L** (Page Up) / **Fn+M** (Page Down): cuộn từng trang. Khi đang ở trong chương trình toàn màn hình như vim, less, htop thì Page Up/Down được gửi cho chương trình đó; muốn cuộn thì giữ thêm **Shift**.
 - **Alt** hoặc **Shift + Fn+F / Fn+X**: cuộn từng dòng.
 - Khi đang cuộn lại, góc trên bên trái hiện nhãn tím **SCROLL n/tổng** và mép phải có thanh cuộn. Chương trình in thêm chữ cũng không kéo bạn xuống nữa, nên vẫn đọc được trong lúc nó chạy. Gõ phím là về cuối.
+- **Tìm kiếm:** bấm **/** trong chế độ cuộn, hoặc **Alt+F** ở bất kỳ đâu. Gõ từ khóa hoặc regex mở rộng (POSIX ERE, thêm `\w \s \b \< \> \d`); kết quả cập nhật ngay khi gõ. Mọi chỗ khớp trên màn hình được tô vàng, chỗ đang chọn tô cam, nhãn hiện `[3/17]`. **Enter** giữ kết quả (sau đó **n / N** nhảy qua lại), **Esc** hủy, **Backspace** khi ô trống cũng hủy, **Ctrl+U** xóa ô. Gõ chữ thường thì không phân biệt hoa thường; có chữ hoa thì phân biệt. Gõ không dấu thì tìm được cả chữ có dấu: `tieng viet` khớp "tiếng việt", `d` khớp "đ"; gõ có dấu thì chỉ khớp đúng dấu đó. Tìm hết thì quay vòng lại. Regex sai thì ô tìm chuyển đỏ. Ví dụ: `error`, `warn|fail`, `^\$ `, `[0-9]+ files`, `\bfoo\w*`.
 - Chương trình toàn màn hình (less, man, vim, htop…) không có lịch sử cuộn ở đây; bên trong chúng, phím cuộn gửi sự kiện cuộn chuột nếu chương trình dùng chuột, nếu không thì gửi mũi tên ↑/↓.
 
 ---

@@ -50,6 +50,7 @@ struct term {
     uint16_t lastch;
     void (*reply)(const char *, int);       /* bytes back to the pty */
     void (*setclip)(const char *, int);     /* OSC 52 */
+    long nlines;                /* lines ever pushed to scrollback: nlines + y is a stable line id */
 };
 void term_init(struct term *t, int cols, int rows);
 void term_resize(struct term *t, int cols, int rows);

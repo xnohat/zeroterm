@@ -4,7 +4,9 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <pty.h>
+#include <locale.h>
 #include <pwd.h>
+#include <regex.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,7 +18,7 @@
 #include <unistd.h>
 #include "zt.h"
 
-#define VERSION "0.1.2"
+#define VERSION "0.1.4"
 #define HTTP_IDLE_MS (10 * 60 * 1000)
 #define FRAME_MS 16
 
@@ -42,23 +44,28 @@ static int sel_x, sel_y, anc_x, anc_y, marking;    /* y is relative to the live 
 static const char *const lang_code[NLANG] = { "en", "vi", "zh", "ja", "ko" };
 const char *zt_lang(void) { return lang_code[lang]; }
 
-enum { S_COPIED, S_EMPTY, S_SELECT, S_NONET, S_NOQR, S_WEBOFF, S_WEBFAIL, S_BRIGHT, S_SCROLL, S_NSTR };
+enum { S_COPIED, S_EMPTY, S_SELECT, S_NONET, S_NOQR, S_WEBOFF, S_WEBFAIL, S_BRIGHT, S_SCROLL, S_NOTFOUND, S_WRAPPED, S_NSTR };
 static const char *const str[NLANG][S_NSTR] = {
     { "Copied %d chars", "Clipboard is empty", "SELECT: v mark, Enter copy", "No network",
       "QR library missing", "Web clipboard off", "Cannot start web server", "Brightness %d%%",
-      "SCROLL: f x line  z c page  q exit" },
+      "SCROLL: f x line  z c page  / search  q exit",
+      "Pattern not found", "Search wrapped" },
     { "Đã copy %d ký tự", "Clipboard trống", "CHỌN: v đánh dấu, Enter copy", "Không có mạng",
       "Thiếu thư viện QR", "Đã tắt web clipboard", "Không mở được web server", "Độ sáng %d%%",
-      "CUỘN: f x dòng  z c trang  q thoát" },
+      "CUỘN: f x dòng  z c trang  / tìm  q thoát",
+      "Không tìm thấy", "Đã tìm lại từ đầu" },
     { "已复制 %d 个字符", "剪贴板为空", "选择: v 标记, Enter 复制", "无网络",
       "缺少 QR 库", "网页剪贴板已关闭", "无法启动网页服务", "亮度 %d%%",
-      "滚动: f x 行  z c 页  q 退出" },
+      "滚动: f x 行  z c 页  / 搜索  q 退出",
+      "未找到", "已从另一端继续搜索" },
     { "%d 文字コピーしました", "クリップボードは空です", "選択: v マーク, Enter コピー", "ネットワークなし",
       "QR ライブラリなし", "Web クリップボード停止", "Web サーバー起動失敗", "明るさ %d%%",
-      "スクロール: f x 行  z c ページ  q 終了" },
+      "スクロール: f x 行  z c ページ  / 検索  q 終了",
+      "見つかりません", "反対側から再検索しました" },
     { "%d자 복사됨", "클립보드가 비어 있음", "선택: v 표시, Enter 복사", "네트워크 없음",
       "QR 라이브러리 없음", "웹 클립보드 꺼짐", "웹 서버 시작 실패", "밝기 %d%%",
-      "스크롤: f x 줄  z c 페이지  q 종료" },
+      "스크롤: f x 줄  z c 페이지  / 검색  q 종료",
+      "찾을 수 없음", "반대쪽부터 다시 검색함" },
 };
 #define TR(i) str[lang][i]
 
@@ -69,9 +76,9 @@ static const char *const menu_txt[NLANG][11] = {
       "Alt+V  Paste",
       "Alt+1  Smaller text      Alt+2  Bigger text",
       "Fn+L/M  Page up/down   Alt+Fn+F/X  Line",
-      "Alt+U  Scroll mode (f x z c g G q)",
+      "Alt+U  Scroll   Alt+F  Search (/ ? n N)",
       "Tap Ctrl/Alt/Shift = applies to next key",
-      "Here: Q S U V 1 2 · L language · X quit",
+      "Here: Q S U F V 1 2 · L language · X quit",
       "Esc closes this help (Fn+H)", NULL },
     { "zeroterm " VERSION "  [Tiếng Việt]",
       "Alt+Q  QR / web clipboard",
@@ -79,9 +86,9 @@ static const char *const menu_txt[NLANG][11] = {
       "Alt+V  Dán",
       "Alt+1  Chữ nhỏ hơn       Alt+2  Chữ to hơn",
       "Fn+L/M  Cuộn trang   Alt+Fn+F/X  Từng dòng",
-      "Alt+U  Chế độ cuộn (f x z c g G q)",
+      "Alt+U  Cuộn   Alt+F  Tìm kiếm (/ ? n N)",
       "Chạm Ctrl/Alt/Shift = áp cho phím kế tiếp",
-      "Tại đây: Q S U V 1 2 · L ngôn ngữ · X thoát",
+      "Tại đây: Q S U F V 1 2 · L ngôn ngữ · X thoát",
       "Esc đóng bảng này (Fn+H)", NULL },
     { "zeroterm " VERSION "  [中文]",
       "Alt+Q  二维码 / 网页剪贴板",
@@ -89,9 +96,9 @@ static const char *const menu_txt[NLANG][11] = {
       "Alt+V  粘贴",
       "Alt+1  缩小字体    Alt+2  放大字体",
       "Fn+L/M  翻页   Alt+Fn+F/X  逐行",
-      "Alt+U  滚动模式 (f x z c g G q)",
+      "Alt+U  滚动   Alt+F  搜索 (/ ? n N)",
       "单击 Ctrl/Alt/Shift = 作用于下一个键",
-      "此处: Q S U V 1 2 · L 语言 · X 退出",
+      "此处: Q S U F V 1 2 · L 语言 · X 退出",
       "Esc 关闭帮助 (Fn+H)", NULL },
     { "zeroterm " VERSION "  [日本語]",
       "Alt+Q  QR / Web クリップボード",
@@ -99,9 +106,9 @@ static const char *const menu_txt[NLANG][11] = {
       "Alt+V  貼り付け",
       "Alt+1  文字を小さく  Alt+2  文字を大きく",
       "Fn+L/M  ページ   Alt+Fn+F/X  1 行",
-      "Alt+U  スクロールモード (f x z c g G q)",
+      "Alt+U  スクロール   Alt+F  検索 (/ ? n N)",
       "Ctrl/Alt/Shift を単押し = 次のキーに適用",
-      "ここで: Q S U V 1 2 · L 言語 · X 終了",
+      "ここで: Q S U F V 1 2 · L 言語 · X 終了",
       "Esc でヘルプを閉じる (Fn+H)", NULL },
     { "zeroterm " VERSION "  [한국어]",
       "Alt+Q  QR / 웹 클립보드",
@@ -109,9 +116,9 @@ static const char *const menu_txt[NLANG][11] = {
       "Alt+V  붙여넣기",
       "Alt+1  글자 작게    Alt+2  글자 크게",
       "Fn+L/M  페이지   Alt+Fn+F/X  한 줄",
-      "Alt+U  스크롤 모드 (f x z c g G q)",
+      "Alt+U  스크롤   Alt+F  검색 (/ ? n N)",
       "Ctrl/Alt/Shift 한 번 누름 = 다음 키에 적용",
-      "여기서: Q S U V 1 2 · L 언어 · X 종료",
+      "여기서: Q S U F V 1 2 · L 언어 · X 종료",
       "Esc 도움말 닫기 (Fn+H)", NULL },
 };
 
@@ -204,6 +211,157 @@ static void paste(const char *s, int n)
 }
 
 void http_type(const char *s, int n) { paste(s, n); }
+
+/* ---- search (scroll mode) ----
+ * Lines are addressed by ay: 0..rows-1 is the live screen, negative is
+ * scrollback. The current match is kept as T.nlines + ay so it stays on the
+ * same text while new output pushes lines into the scrollback. */
+static regex_t re;
+static int re_ok, prompt, s_dir = 1;           /* s_dir 1: towards older lines */
+static char sq[128];
+static int sqlen;
+static long s_line, s_oline;                    /* current match / where typing started */
+static int s_x0 = -1, s_x1, s_ox, s_oview, s_idx, s_total;
+
+static int s_lo(void) { return T.altscreen ? 0 : -T.sb_len; }
+
+static int s_fold;   /* pattern is plain ASCII: match accented letters by their base */
+
+/* base letter of an accented Latin letter (tiếng việt -> tieng viet), 0 if none */
+static int fold(unsigned c)
+{
+    static const char lat[] = "AAAAAA CEEEEIIII NOOOOO  UUUUY  aaaaaa ceeeeiiii nooooo  uuuuy yAaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHh  IiIiIiIiI   JjKk LlLlLl    NnNnNn   OoOoOo  RrRrRrSsSsSsSsTtTt  UuUuUuUuUuUuWwYyYZzZzZz                                 Oo             Uu                            AaIiOoUuUuUuUuUu AaAa    GgKkOoOo  j   Gg  NnAa    AaAaEeEeIiIiOoOoRrRrUuUuSsTt  Hh      AaEeOoOoOoOoYy                            ";    /* U+00C0..U+024F */
+    static const char ext[] = "AaBbBbBbCcDdDdDdDdDdEeEeEeEeEeFfGgHhHhHhHhHhIiIiKkKkKkLlLlLlLlMmMmMmNnNnNnNnOoOoOoOoPpPpRrRrRrRrSsSsSsSsSsTtTtTtTtUuUuUuUuUuVvVvWwWwWwWwWwXxXxYyZzZzZzhtwy      AaAaAaAaAaAaAaAaAaAaAaAaEeEeEeEeEeEeEeEeIiIiOoOoOoOoOoOoOoOoOoOoOoOoUuUuUuUuUuUuUuYyYyYyYy      ";    /* U+1E00..U+1EFF */
+    char r = 0;
+    if (c >= 0xC0 && c < 0x250) r = lat[c - 0xC0];
+    else if (c >= 0x1E00 && c < 0x1F00) r = ext[c - 0x1E00];
+    return r == ' ' ? 0 : r;
+}
+
+/* line ay as UTF-8; map[byte] = column of the cell the byte came from */
+static int line_bytes(int ay, char *b, uint8_t *map)
+{
+    const struct cell *row = term_row(&T, ay + T.view);
+    int n = 0;
+    for (int x = 0; x < T.cols; x++) {
+        if (row[x].attr & A_WCONT) continue;
+        unsigned c = row[x].ch < ' ' ? ' ' : row[x].ch, k = n;
+        if (s_fold && c >= 0x80 && fold(c)) c = fold(c);
+        if (c < 0x80) b[n++] = c;
+        else if (c < 0x800) { b[n++] = 0xC0 | c >> 6; b[n++] = 0x80 | (c & 0x3F); }
+        else { b[n++] = 0xE0 | c >> 12; b[n++] = 0x80 | (c >> 6 & 0x3F); b[n++] = 0x80 | (c & 0x3F); }
+        while (k < (unsigned)n) map[k++] = x;
+    }
+    b[n] = 0;
+    return n;
+}
+
+/* matches on line ay as inclusive cell ranges, left to right */
+static int line_matches(int ay, short (*m)[2])
+{
+    char b[MAXCOLS * 3 + 1];
+    uint8_t map[MAXCOLS * 3 + 1];
+    int len = line_bytes(ay, b, map), off = 0, n = 0;
+    regmatch_t r;
+    while (n < MAXCOLS && off < len && regexec(&re, b + off, 1, &r, off ? REG_NOTBOL : 0) == 0) {
+        int so = off + r.rm_so, eo = off + r.rm_eo;
+        if (eo > so) {
+            m[n][0] = map[so]; m[n][1] = map[eo - 1]; n++;
+            off = eo;
+        } else {    /* empty match (e.g. ^ or x*): step over one character */
+            off = so + 1;
+            while (off < len && (b[off] & 0xC0) == 0x80) off++;
+        }
+    }
+    return n;
+}
+
+static void search_compile(void)
+{
+    char pat[sizeof sq * 6];
+    int n = 0, upper = 0;
+    s_fold = 1;
+    for (int i = 0; i < sqlen; i++) if (sq[i] & 0x80) s_fold = 0;
+    if (re_ok) regfree(&re);
+    re_ok = 0;
+    if (!sqlen) return;
+    for (int i = 0; i < sqlen; i++) {   /* \d \D are not in POSIX ERE */
+        if (sq[i] == '\\' && i + 1 < sqlen) {
+            char e = sq[++i];
+            if (e == 'd') { memcpy(pat + n, "[0-9]", 5); n += 5; continue; }
+            if (e == 'D') { memcpy(pat + n, "[^0-9]", 6); n += 6; continue; }
+            pat[n++] = '\\'; pat[n++] = e;
+            continue;
+        }
+        if (sq[i] >= 'A' && sq[i] <= 'Z') upper = 1;
+        pat[n++] = sq[i];
+    }
+    pat[n] = 0;
+    /* smart case: an upper-case letter makes the search case-sensitive */
+    re_ok = regcomp(&re, pat, REG_EXTENDED | REG_NEWLINE | (upper ? 0 : REG_ICASE)) == 0;
+}
+
+/* next match after (s_line, s_x0) in direction dir */
+static int search_find(int dir)
+{
+    short m[MAXCOLS][2];
+    int lo = s_lo(), hi = T.rows - 1, cur = (int)(s_line - T.nlines), x0 = s_x0;
+    if (cur < lo) { cur = lo; x0 = -1; }
+    if (cur > hi) { cur = hi; x0 = T.cols; }
+    for (int ay = cur; ay >= lo && ay <= hi; ay -= dir) {
+        int n = line_matches(ay, m), pick = -1;
+        for (int i = 0; i < n; i++) {
+            if (ay == cur && (dir > 0 ? m[i][0] >= x0 : m[i][0] <= x0)) continue;
+            if (dir > 0) pick = i;          /* older: the rightmost one before */
+            else if (pick < 0) pick = i;    /* newer: the leftmost one after */
+        }
+        if (pick >= 0) { s_line = T.nlines + ay; s_x0 = m[pick][0]; s_x1 = m[pick][1]; return 1; }
+    }
+    return 0;
+}
+
+static void toast(const char *msg, int ms);
+
+static int search_go(int dir)
+{
+    if (!re_ok) return 0;
+    if (search_find(dir)) return 1;
+    s_line = T.nlines + (dir > 0 ? T.rows - 1 : s_lo());
+    s_x0 = dir > 0 ? T.cols : -1;
+    if (!search_find(dir)) return 0;
+    if (!prompt) toast(TR(S_WRAPPED), 1000);
+    return 1;
+}
+
+/* scroll the current match into view and count matches */
+static void search_show(void)
+{
+    short m[MAXCOLS][2];
+    int ay = (int)(s_line - T.nlines), y = ay + T.view;
+    if (y < 0 || y >= T.rows) term_scroll_view(&T, T.rows / 3 - ay - T.view);
+    s_total = s_idx = 0;
+    for (int a = s_lo(); a < T.rows; a++) {
+        int n = line_matches(a, m);
+        for (int i = 0; i < n; i++) {
+            s_total++;
+            if (a == ay && m[i][0] == s_x0) s_idx = s_total;
+        }
+    }
+    need = 1;
+}
+
+/* per-cell highlight flags of view row y: 4 = match, 8 = current match */
+static void search_marks(int ay, uint8_t *mk)
+{
+    short m[MAXCOLS][2];
+    int n = line_matches(ay, m), cur = T.nlines + ay == s_line;
+    const struct cell *row = term_row(&T, ay + T.view);
+    for (int i = 0; i < n; i++) {
+        int e = m[i][1];
+        if (e + 1 < T.cols && (row[e + 1].attr & A_WCONT)) e++;
+        for (int x = m[i][0]; x <= e; x++) mk[x] = cur && m[i][0] == s_x0 ? 8 : 4;
+    }
+}
 
 /* ---- drawing ---- */
 static int full;    /* next render also repaints the margins around the grid */
@@ -317,12 +475,15 @@ static void render(void)
     for (int y = 0; y < T.rows; y++) {
         const struct cell *row = term_row(&T, y);
         int ay = y - T.view;
+        uint8_t mk[MAXCOLS] = {0};
+        if (mode == MODE_SCROLL && re_ok) search_marks(ay, mk);
         for (int x = 0; x < T.cols; x++) {
             struct cell c = row[x];
             /* a double-width character is drawn as one unit covering x and x+1 */
             int wide = (c.attr & A_WIDE) && x + 1 < T.cols && (row[x + 1].attr & A_WCONT);
             int fl = 0;
             for (int i = x; i <= x + wide; i++) {
+                fl |= mk[i];
                 if (mode == MODE_SELECT) {
                     if (in_sel(i, ay)) fl |= 1;
                     if (i == sel_x && ay == sel_y) fl |= 2;
@@ -343,6 +504,8 @@ static void render(void)
             if (c.attr & A_DIM) fg = dim(fg, bg);
             if (c.attr & A_REV) { uint16_t t = fg; fg = bg; bg = t; }
             if (fl & 1) { bg = rgb565(38, 79, 160); fg = 0xFFFF; }
+            if (fl & 4) { bg = rgb565(230, 200, 60); fg = 0; }
+            if (fl & 8) { bg = rgb565(255, 90, 30); fg = 0xFFFF; }
             if (fl & 2) { bg = mode == MODE_SELECT ? rgb565(255, 190, 50) : rgb565(200, 200, 200); fg = 0; }
             int px = ox + x * F->w, py = oy + y * F->h;
             fb_glyph(F, px, py, wide || !zt_wide(c.ch) ? c.ch : ' ', fg, bg);
@@ -355,6 +518,8 @@ static void render(void)
         uint16_t bg = rgb565(150, 80, 200);
         if (T.altscreen) snprintf(label, sizeof label, "SCROLL");
         else snprintf(label, sizeof label, "SCROLL %d/%d", T.view, T.sb_len);
+        if (re_ok && s_total && mode == MODE_SCROLL)
+            snprintf(label + strlen(label), sizeof label - strlen(label), "  [%d/%d]", s_idx, s_total);
         int w = (int)strlen(label) * UI->w + 6;
         fb_fill(0, 0, w, UI->h + 2, bg);
         fb_text(UI, 3, 1, label, 0xFFFF, bg);
@@ -371,6 +536,14 @@ static void render(void)
         int x = fb_w - w, y = fb_h - UI->h - 2;
         fb_fill(x, y, w, UI->h + 2, rgb565(47, 111, 235));
         fb_text(UI, x + 4, y + 1, toast_msg, 0xFFFF, rgb565(47, 111, 235));
+    }
+    if (prompt) {   /* search line at the bottom; shows the tail when too long */
+        char line[sizeof sq + 4];
+        int room = fb_w / UI->w - 3, st = sqlen > room ? sqlen - room : 0;
+        uint16_t bg = sqlen && !re_ok ? rgb565(160, 40, 40) : rgb565(40, 46, 60);
+        snprintf(line, sizeof line, "%c%.*s_", s_dir > 0 ? '/' : '?', sqlen - st, sq + st);
+        fb_fill(0, fb_h - UI->h - 2, fb_w, UI->h + 2, bg);
+        fb_text(UI, 3, fb_h - UI->h - 1, line, 0xFFFF, bg);
     }
     draw_badge();
     need = 0;
@@ -432,6 +605,7 @@ static void draw_qr(void)
 static void set_mode(int m)
 {
     mode = m;
+    if (m != MODE_SCROLL) prompt = 0;
     if (m == MODE_MENU) draw_menu();
     else if (m == MODE_QR) draw_qr();
     else { if (m == MODE_TERM) fb_fill(0, 0, fb_w, fb_h, 0); invalidate(); }
@@ -582,6 +756,7 @@ static int system_key(int k)
 }
 
 static void scroll_start(void);
+static void search_open(int dir);
 
 /* returns 1 when the key was an application shortcut */
 static int shortcut(int c)
@@ -590,6 +765,7 @@ static int shortcut(int c)
     case 'q': do_qr(); return 1;
     case 's': sel_start(); return 1;
     case 'u': scroll_start(); return 1;
+    case 'f': search_open(1); return 1;
     case 'v': if (mode != MODE_TERM) set_mode(MODE_TERM); do_paste(); return 1;
     case '1': case '-': if (mode != MODE_TERM) set_mode(MODE_TERM); apply_font(fi - 1, 1); return 1;
     case '2': case '=': case '+': if (mode != MODE_TERM) set_mode(MODE_TERM); apply_font(fi + 1, 1); return 1;
@@ -668,10 +844,65 @@ static void scroll_start(void)
 
 static void on_key(struct keyev k);
 
+static void search_open(int dir)
+{
+    if (mode != MODE_SCROLL) set_mode(MODE_SCROLL);
+    prompt = 1; s_dir = dir; sqlen = 0;
+    search_compile();
+    s_oview = T.view;
+    s_oline = T.nlines + (dir > 0 ? T.rows - 1 - T.view : -T.view);
+    s_ox = dir > 0 ? T.cols : -1;
+    toast_until = 0;
+    invalidate();
+}
+
+static void prompt_key(struct keyev k)
+{
+    int c = k.key;
+    if (c == 27 || ((c == 127 || c == '\b') && !sqlen)) {     /* cancel */
+        prompt = 0; sqlen = 0;
+        search_compile();
+        term_scroll_view(&T, s_oview - T.view);
+        invalidate();
+        return;
+    }
+    if (c == '\r') {
+        prompt = 0;
+        if (sqlen && (!re_ok || !s_total)) toast(TR(S_NOTFOUND), 1200);
+        invalidate();
+        return;
+    }
+    if (c == 127 || c == '\b') {
+        do sqlen--; while (sqlen > 0 && (sq[sqlen] & 0xC0) == 0x80);
+    } else if ((k.mods & M_CTRL) && (c == 'u' || c == 'U')) {
+        sqlen = 0;
+    } else if (c >= ' ' && c < 0x10000 && !(k.mods & (M_CTRL | M_ALT)) && sqlen < (int)sizeof sq - 4) {
+        if (c < 0x80) sq[sqlen++] = c;
+        else if (c < 0x800) { sq[sqlen++] = 0xC0 | c >> 6; sq[sqlen++] = 0x80 | (c & 0x3F); }
+        else { sq[sqlen++] = 0xE0 | c >> 12; sq[sqlen++] = 0x80 | (c >> 6 & 0x3F); sq[sqlen++] = 0x80 | (c & 0x3F); }
+    } else return;
+    sq[sqlen] = 0;
+    /* incremental: search again from where typing started */
+    search_compile();
+    s_line = s_oline; s_x0 = s_ox; s_total = 0;
+    if (search_go(s_dir)) search_show();
+    else term_scroll_view(&T, s_oview - T.view);
+    invalidate();
+}
+
 static void scroll_key(struct keyev k)
 {
     int page = T.rows - 1;
+    if (prompt) { prompt_key(k); return; }
     switch (k.key) {
+    case '/': search_open(1); break;
+    case '?': search_open(-1); break;
+    case 'n': case 'N':
+        if (!re_ok) break;
+        if (search_go(k.key == 'n' ? s_dir : -s_dir)) search_show();
+        else toast(TR(S_NOTFOUND), 1200);
+        invalidate();
+        break;
     case K_UP: case 'f': case 'k': scroll_by(1); break;
     case K_DOWN: case 'x': case 'j': scroll_by(-1); break;
     case K_PGUP: case K_LEFT: case 'z': case 'b': case 'u': scroll_by(page); break;
@@ -800,6 +1031,7 @@ int main(int argc, char **argv)
     if (!fbdev) fbdev = getenv("LV_LINUX_FBDEV_DEVICE");
     if (!fbdev || !*fbdev) fbdev = "/dev/fb0";
     if (fb_open(fbdev) < 0) return 1;
+    if (!setlocale(LC_CTYPE, "C.UTF-8")) setlocale(LC_CTYPE, "");     /* UTF-8 aware regex */
     fb_pal_init();
 
     for (int i = 0; i < zt_nfonts; i++) if (!strcmp(zt_fonts[i].name, "6x12")) fi = i;
