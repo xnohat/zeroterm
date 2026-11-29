@@ -42,7 +42,7 @@ deb: zeroterm
 	$(MAKE) install DESTDIR=build/deb
 	install -d build/deb/DEBIAN
 	printf 'Package: zeroterm\nVersion: $(VERSION)\nArchitecture: arm64\nMaintainer: zeroterm\nDepends: libc6, libqrencode4\nSection: utils\nPriority: optional\nDescription: Tiny framebuffer terminal for the M5 CardputerZero\n Terminal with adjustable font size, select/copy/paste and a QR-linked\n web page for managing the clipboard from a phone.\n' > build/deb/DEBIAN/control
-	dpkg-deb --build --root-owner-group build/deb zeroterm_$(VERSION)_arm64.deb
+	dpkg-deb -Zgzip --build --root-owner-group build/deb zeroterm_$(VERSION)_arm64.deb
 
 clean:
 	rm -f zeroterm src/*.o src/page.h

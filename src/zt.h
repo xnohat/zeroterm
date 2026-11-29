@@ -87,8 +87,8 @@ int input_read(int fd, struct keyev *out, int max);
 int input_repeat_due(void);
 int input_repeat(struct keyev *out);
 void input_rescan(void);
-int input_sticky(void);
-void input_reset(void);                 /* drop queued events and modifier state */                 /* latched M_* bits, <<4 when locked */
+int input_sticky(void);                 /* latched M_* bits, <<4 when locked */
+void input_reset(void);                 /* drop queued events and modifier state */
 
 /* ---- clipboard (clip.c) ---- */
 int clip_add(const char *data, int len);            /* new current entry */
