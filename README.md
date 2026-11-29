@@ -23,15 +23,16 @@ A tiny terminal for the **M5Stack CardputerZero** (320×170 screen, 46-key keybo
 6. [Scrollback](#scrollback)
 7. [Select and copy](#select-and-copy)
 8. [Paste](#paste)
-9. [Web clipboard via QR code](#web-clipboard-via-qr-code)
-10. [Command-line clipboard: ztcopy and ztpaste](#command-line-clipboard-ztcopy-and-ztpaste)
-11. [Language](#language)
-12. [Configuration](#configuration)
-13. [Building from source](#building-from-source)
-14. [Source layout](#source-layout)
-15. [Troubleshooting](#troubleshooting)
-16. [Security](#security)
-17. [References](#references)
+9. [Links](#links)
+10. [Web clipboard via QR code](#web-clipboard-via-qr-code)
+11. [Command-line clipboard: ztcopy and ztpaste](#command-line-clipboard-ztcopy-and-ztpaste)
+12. [Language](#language)
+13. [Configuration](#configuration)
+14. [Building from source](#building-from-source)
+15. [Source layout](#source-layout)
+16. [Troubleshooting](#troubleshooting)
+17. [Security](#security)
+18. [References](#references)
 
 ---
 
@@ -56,7 +57,7 @@ Installed files:
 | `/usr/share/APPLaunch/applications/zeroterm.desktop` | launcher entry |
 | `/usr/share/APPLaunch/share/images/zeroterm.png` | icon |
 | `/usr/share/zeroterm/wide-*.bin` | Chinese/Japanese/Korean fonts (loaded only when needed) |
-| `/usr/bin/zeroterm`, `/usr/bin/ztcopy`, `/usr/bin/ztpaste` | shell commands |
+| `/usr/bin/zeroterm`, `/usr/bin/ztcopy`, `/usr/bin/ztpaste`, `/usr/bin/ztopen` | shell commands |
 
 Depends on `libc6` and `libqrencode4` (both present on the CardputerZero image).
 
@@ -123,6 +124,7 @@ All zeroterm shortcuts use **Alt**, so Ctrl+C, Ctrl+V, etc. still go to the prog
 | **Fn+H** | Help menu |
 | **Alt+U** | Scroll mode (single keys, see [Scrollback](#scrollback)) |
 | **Alt+F** | Search the scrollback (keyword or regex) |
+| **Alt+O** | Pick a link on screen and open it in ZeroBrowser (see [Links](#links)) |
 | Fn+L / Fn+M | Scroll back / forward a page (outside vim, htop…) |
 | Shift + Fn+L / Fn+M | Scroll a page even inside vim, less… |
 | Alt or Shift + Fn+F / Fn+X | Scroll one line |
@@ -131,7 +133,7 @@ All zeroterm shortcuts use **Alt**, so Ctrl+C, Ctrl+V, etc. still go to the prog
 
 | Key | Action |
 |---|---|
-| Q / S / U / F / V / 1 / 2 | Same as the Alt shortcuts above |
+| Q / S / U / F / O / V / 1 / 2 | Same as the Alt shortcuts above |
 | L | Change UI language |
 | X | Quit zeroterm |
 | Esc or any other key | Close the menu |
@@ -236,6 +238,23 @@ set -g set-clipboard on
 - **Alt+V** pastes the current (newest) clipboard entry into the terminal.
 - Pasting uses *bracketed paste* when the program supports it (bash, zsh, vim…), so multi-line pastes **don't run** line by line. Esc characters in pasted text are stripped so pasted content can't inject control sequences.
 - To paste an older entry: open the web clipboard and press **Type into terminal** on it, or **Make current** and then Alt+V.
+
+---
+
+## Links
+
+**Alt+O** (or **O** in scroll mode) finds the `http://` and `https://` links on screen. The chosen one is green, the others blue, and the bottom bar shows the full address. A link that fills a row up to the right edge carries on into the next row, so long links (like the Claude Code login link) are picked up whole.
+
+| Key | Action |
+|---|---|
+| Tab, Fn+X / Fn+F, n / N, > / < | Next / previous link |
+| **Enter** (or O) | Open in [ZeroBrowser](https://github.com/xnohat/zerobrowser) |
+| Y | Copy the link |
+| Esc / Q | Back to the terminal |
+
+ZeroBrowser takes over the screen and keyboard; quit it (Q) to come back. The program in the terminal keeps running meanwhile, and the clipboard is shared, so a code copied in the browser can be pasted with Alt+V.
+
+Programs can open links too: zeroterm sets `BROWSER=ztopen`, so `xdg-open URL` (and tools that follow `$BROWSER`, such as `claude /login`) ask zeroterm to open it. You get the same link bar first and press Enter to open, Esc to refuse. `ztopen URL` does it by hand.
 
 ---
 

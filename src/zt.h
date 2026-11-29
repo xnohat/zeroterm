@@ -50,6 +50,7 @@ struct term {
     uint16_t lastch;
     void (*reply)(const char *, int);       /* bytes back to the pty */
     void (*setclip)(const char *, int);     /* OSC 52 */
+    void (*openurl)(const char *, int);     /* OSC 7770;open;URL (sent by ztopen) */
     long nlines;                /* lines ever pushed to scrollback: nlines + y is a stable line id */
 };
 void term_init(struct term *t, int cols, int rows);
@@ -86,7 +87,8 @@ int input_read(int fd, struct keyev *out, int max);
 int input_repeat_due(void);
 int input_repeat(struct keyev *out);
 void input_rescan(void);
-int input_sticky(void);                 /* latched M_* bits, <<4 when locked */
+int input_sticky(void);
+void input_reset(void);                 /* drop queued events and modifier state */                 /* latched M_* bits, <<4 when locked */
 
 /* ---- clipboard (clip.c) ---- */
 int clip_add(const char *data, int len);            /* new current entry */

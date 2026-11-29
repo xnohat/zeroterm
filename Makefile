@@ -1,7 +1,7 @@
 CC      ?= gcc
 CFLAGS  ?= -Os -Wall -Wextra -Wno-unused-parameter -ffunction-sections -fdata-sections
 LDFLAGS ?= -Wl,--gc-sections
-VERSION  = 0.1.5
+VERSION  = 0.1.6
 APPDIR   = /usr/share/APPLaunch
 OBJ      = src/main.o src/term.o src/fb.o src/input.o src/clip.o src/qr.o src/http.o src/fonts.o
 
@@ -31,10 +31,11 @@ install: zeroterm
 	ln -sf $(APPDIR)/bin/zeroterm $(DESTDIR)/usr/bin/zeroterm
 	ln -sf $(APPDIR)/bin/zeroterm $(DESTDIR)/usr/bin/ztcopy
 	ln -sf $(APPDIR)/bin/zeroterm $(DESTDIR)/usr/bin/ztpaste
+	ln -sf $(APPDIR)/bin/zeroterm $(DESTDIR)/usr/bin/ztopen
 
 uninstall:
 	rm -f $(APPDIR)/bin/zeroterm $(APPDIR)/applications/zeroterm.desktop \
-	      $(APPDIR)/share/images/zeroterm.png /usr/bin/zeroterm /usr/share/zeroterm/wide-*.bin /usr/bin/ztcopy /usr/bin/ztpaste
+	      $(APPDIR)/share/images/zeroterm.png /usr/bin/zeroterm /usr/share/zeroterm/wide-*.bin /usr/bin/ztcopy /usr/bin/ztpaste /usr/bin/ztopen
 
 deb: zeroterm
 	rm -rf build/deb

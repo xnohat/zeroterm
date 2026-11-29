@@ -18,11 +18,11 @@
 #include <unistd.h>
 #include "zt.h"
 
-#define VERSION "0.1.5"
+#define VERSION "0.1.6"
 #define HTTP_IDLE_MS (10 * 60 * 1000)
 #define FRAME_MS 16
 
-enum { MODE_TERM, MODE_SELECT, MODE_MENU, MODE_QR, MODE_SCROLL };
+enum { MODE_TERM, MODE_SELECT, MODE_MENU, MODE_QR, MODE_SCROLL, MODE_LINK };
 
 static struct term T;
 static int fi = 1, lang, cfg_port = 8080;
@@ -44,32 +44,37 @@ static int sel_x, sel_y, anc_x, anc_y, marking;    /* y is relative to the live 
 static const char *const lang_code[NLANG] = { "en", "vi", "zh", "ja", "ko" };
 const char *zt_lang(void) { return lang_code[lang]; }
 
-enum { S_COPIED, S_EMPTY, S_SELECT, S_NONET, S_NOQR, S_WEBOFF, S_WEBFAIL, S_BRIGHT, S_SCROLL, S_NOTFOUND, S_WRAPPED, S_NSTR };
+enum { S_COPIED, S_EMPTY, S_SELECT, S_NONET, S_NOQR, S_WEBOFF, S_WEBFAIL, S_BRIGHT, S_SCROLL, S_NOTFOUND, S_WRAPPED, S_NOLINK, S_LINK, S_NOBROWSER, S_NSTR };
 static const char *const str[NLANG][S_NSTR] = {
     { "Copied %d chars", "Clipboard is empty", "SELECT: v mark, Enter copy", "No network",
       "QR library missing", "Web clipboard off", "Cannot start web server", "Brightness %d%%",
       "f x line  z c page  / find  < > match  q exit",
-      "Pattern not found", "Search wrapped" },
+      "Pattern not found", "Search wrapped", "No links on screen",
+      "LINK: Enter open  y copy  Tab next  q exit", "zerobrowser is not installed" },
     { "Đã copy %d ký tự", "Clipboard trống", "CHỌN: v đánh dấu, Enter copy", "Không có mạng",
       "Thiếu thư viện QR", "Đã tắt web clipboard", "Không mở được web server", "Độ sáng %d%%",
       "f x dòng  z c trang  / tìm  < > kết quả  q thoát",
-      "Không tìm thấy", "Đã tìm lại từ đầu" },
+      "Không tìm thấy", "Đã tìm lại từ đầu", "Không có link trên màn hình",
+      "LINK: Enter mở  y copy  Tab link khác  q thoát", "Chưa cài zerobrowser" },
     { "已复制 %d 个字符", "剪贴板为空", "选择: v 标记, Enter 复制", "无网络",
       "缺少 QR 库", "网页剪贴板已关闭", "无法启动网页服务", "亮度 %d%%",
       "f x 行  z c 页  / 搜索  < > 结果  q 退出",
-      "未找到", "已从另一端继续搜索" },
+      "未找到", "已从另一端继续搜索", "屏幕上没有链接",
+      "链接: Enter 打开  y 复制  Tab 下一个  q 退出", "未安装 zerobrowser" },
     { "%d 文字コピーしました", "クリップボードは空です", "選択: v マーク, Enter コピー", "ネットワークなし",
       "QR ライブラリなし", "Web クリップボード停止", "Web サーバー起動失敗", "明るさ %d%%",
       "f x 行  z c ページ  / 検索  < > 結果  q 終了",
-      "見つかりません", "反対側から再検索しました" },
+      "見つかりません", "反対側から再検索しました", "画面にリンクがありません",
+      "リンク: Enter 開く  y コピー  Tab 次  q 終了", "zerobrowser が未インストール" },
     { "%d자 복사됨", "클립보드가 비어 있음", "선택: v 표시, Enter 복사", "네트워크 없음",
       "QR 라이브러리 없음", "웹 클립보드 꺼짐", "웹 서버 시작 실패", "밝기 %d%%",
       "f x 줄  z c 페이지  / 검색  < > 결과  q 종료",
-      "찾을 수 없음", "반대쪽부터 다시 검색함" },
+      "찾을 수 없음", "반대쪽부터 다시 검색함", "화면에 링크 없음",
+      "링크: Enter 열기  y 복사  Tab 다음  q 종료", "zerobrowser 미설치" },
 };
 #define TR(i) str[lang][i]
 
-static const char *const menu_txt[NLANG][11] = {
+static const char *const menu_txt[NLANG][12] = {
     { "zeroterm " VERSION "  [English]",
       "Alt+Q  QR / web clipboard",
       "Alt+S  Select & copy",
@@ -77,8 +82,9 @@ static const char *const menu_txt[NLANG][11] = {
       "Alt+1  Smaller text      Alt+2  Bigger text",
       "Fn+L/M  Page up/down   Alt+Fn+F/X  Line",
       "Alt+U  Scroll   Alt+F  Search (/ ? < >)",
+      "Alt+O  Open a link in ZeroBrowser",
       "Tap Ctrl/Alt/Shift = applies to next key",
-      "Here: Q S U F V 1 2 · L language · X quit",
+      "Here: Q S U F O V 1 2 · L language · X quit",
       "Esc closes this help (Fn+H)", NULL },
     { "zeroterm " VERSION "  [Tiếng Việt]",
       "Alt+Q  QR / web clipboard",
@@ -87,8 +93,9 @@ static const char *const menu_txt[NLANG][11] = {
       "Alt+1  Chữ nhỏ hơn       Alt+2  Chữ to hơn",
       "Fn+L/M  Cuộn trang   Alt+Fn+F/X  Từng dòng",
       "Alt+U  Cuộn   Alt+F  Tìm kiếm (/ ? < >)",
+      "Alt+O  Mở link bằng ZeroBrowser",
       "Chạm Ctrl/Alt/Shift = áp cho phím kế tiếp",
-      "Tại đây: Q S U F V 1 2 · L ngôn ngữ · X thoát",
+      "Tại đây: Q S U F O V 1 2 · L ngôn ngữ · X thoát",
       "Esc đóng bảng này (Fn+H)", NULL },
     { "zeroterm " VERSION "  [中文]",
       "Alt+Q  二维码 / 网页剪贴板",
@@ -97,8 +104,9 @@ static const char *const menu_txt[NLANG][11] = {
       "Alt+1  缩小字体    Alt+2  放大字体",
       "Fn+L/M  翻页   Alt+Fn+F/X  逐行",
       "Alt+U  滚动   Alt+F  搜索 (/ ? < >)",
+      "Alt+O  用 ZeroBrowser 打开链接",
       "单击 Ctrl/Alt/Shift = 作用于下一个键",
-      "此处: Q S U F V 1 2 · L 语言 · X 退出",
+      "此处: Q S U F O V 1 2 · L 语言 · X 退出",
       "Esc 关闭帮助 (Fn+H)", NULL },
     { "zeroterm " VERSION "  [日本語]",
       "Alt+Q  QR / Web クリップボード",
@@ -107,8 +115,9 @@ static const char *const menu_txt[NLANG][11] = {
       "Alt+1  文字を小さく  Alt+2  文字を大きく",
       "Fn+L/M  ページ   Alt+Fn+F/X  1 行",
       "Alt+U  スクロール   Alt+F  検索 (/ ? < >)",
+      "Alt+O  ZeroBrowser でリンクを開く",
       "Ctrl/Alt/Shift を単押し = 次のキーに適用",
-      "ここで: Q S U F V 1 2 · L 言語 · X 終了",
+      "ここで: Q S U F O V 1 2 · L 言語 · X 終了",
       "Esc でヘルプを閉じる (Fn+H)", NULL },
     { "zeroterm " VERSION "  [한국어]",
       "Alt+Q  QR / 웹 클립보드",
@@ -117,8 +126,9 @@ static const char *const menu_txt[NLANG][11] = {
       "Alt+1  글자 작게    Alt+2  글자 크게",
       "Fn+L/M  페이지   Alt+Fn+F/X  한 줄",
       "Alt+U  스크롤   Alt+F  검색 (/ ? < >)",
+      "Alt+O  ZeroBrowser로 링크 열기",
       "Ctrl/Alt/Shift 한 번 누름 = 다음 키에 적용",
-      "여기서: Q S U F V 1 2 · L 언어 · X 종료",
+      "여기서: Q S U F O V 1 2 · L 언어 · X 종료",
       "Esc 도움말 닫기 (Fn+H)", NULL },
 };
 
@@ -363,6 +373,83 @@ static void search_marks(int ay, uint8_t *mk)
     }
 }
 
+/* ---- links ----
+ * URLs are found in the text on screen. A URL that fills a row up to the
+ * right edge continues on the next row, so long links wrapped by the terminal
+ * or by the program (with a little indent) come out whole. Positions are view
+ * rows; the pty is not read while choosing, so they stay put. */
+#define MAXLINK 32
+static struct { short y0, x0, y1, x1; char *url; } lk[MAXLINK];
+static int nlk, lk_cur;
+static pid_t browser;
+static volatile sig_atomic_t browser_done;
+static volatile int browser_st;
+
+static int urlch(unsigned c) { return c > ' ' && c < 0x7F && !strchr("<>\"`{}|\\^", c); }
+
+static int url_at(const struct cell *r, int x)
+{
+    static const char *const pre[] = { "https://", "http://" };
+    for (int p = 0; p < 2; p++) {
+        int i = 0;
+        while (pre[p][i] && x + i < T.cols && r[x + i].ch == (unsigned char)pre[p][i]) i++;
+        if (!pre[p][i]) return 1;
+    }
+    return 0;
+}
+
+static void link_add(const char *u, int n, int y0, int x0, int y1, int x1)
+{
+    if (nlk >= MAXLINK || !(lk[nlk].url = strndup(u, n))) return;
+    lk[nlk].y0 = y0; lk[nlk].x0 = x0; lk[nlk].y1 = y1; lk[nlk].x1 = x1;
+    nlk++;
+}
+
+static void links_scan(void)
+{
+    static char b[MAXROWS * MAXCOLS + 1];
+    static uint8_t py[MAXROWS * MAXCOLS], px[MAXROWS * MAXCOLS];
+    while (nlk) free(lk[--nlk].url);
+    for (int y = 0, x = 0; y < T.rows && nlk < MAXLINK;) {
+        const struct cell *r = term_row(&T, y);
+        if (x >= T.cols) { y++; x = 0; continue; }
+        if (!url_at(r, x)) { x++; continue; }
+        int n = 0, yy = y, xx = x;
+        for (;;) {
+            const struct cell *rr = term_row(&T, yy);
+            while (xx < T.cols && urlch(rr[xx].ch)) { py[n] = yy; px[n] = xx; b[n++] = rr[xx].ch; xx++; }
+            int last = T.cols - 1;
+            while (last >= 0 && rr[last].ch <= ' ') last--;
+            if (xx - 1 != last || last < T.cols - 3 || yy + 1 >= T.rows) break;
+            const struct cell *nr = term_row(&T, yy + 1);
+            int nx = 0;
+            while (nx < 3 && nr[nx].ch == ' ') nx++;
+            if (nx >= 3 || !urlch(nr[nx].ch) || url_at(nr, nx)) break;
+            yy++; xx = nx;
+        }
+        for (;;) {     /* trailing punctuation belongs to the sentence */
+            char e = n ? b[n - 1] : 0;
+            if (e && strchr(".,;:!?'", e)) n--;
+            else if (e == ')' && !memchr(b, '(', n)) n--;
+            else if (e == ']' && !memchr(b, '[', n)) n--;
+            else break;
+        }
+        if (n > 10) link_add(b, n, y, x, py[n - 1], px[n - 1]);
+        y = yy; x = xx;
+    }
+}
+
+/* per-cell flags of view row y: 16 = link, 32 = chosen link */
+static void link_marks(int y, uint8_t *mk)
+{
+    const struct cell *row = term_row(&T, y);
+    for (int i = 0; i < nlk; i++) {
+        if (lk[i].y0 < 0 || y < lk[i].y0 || y > lk[i].y1) continue;
+        int a = y == lk[i].y0 ? lk[i].x0 : 0, e = y == lk[i].y1 ? lk[i].x1 : T.cols - 1;
+        for (int x = a; x <= e; x++) if (row[x].ch > ' ') mk[x] |= i == lk_cur ? 32 : 16;
+    }
+}
+
 /* ---- drawing ---- */
 static int full;    /* next render also repaints the margins around the grid */
 static void invalidate(void) { memset(cache, 0xFF, sizeof cache); need = 1; full = 1; }
@@ -477,6 +564,7 @@ static void render(void)
         int ay = y - T.view;
         uint8_t mk[MAXCOLS] = {0};
         if (mode == MODE_SCROLL && re_ok) search_marks(ay, mk);
+        if (mode == MODE_LINK) link_marks(y, mk);
         for (int x = 0; x < T.cols; x++) {
             struct cell c = row[x];
             /* a double-width character is drawn as one unit covering x and x+1 */
@@ -506,6 +594,8 @@ static void render(void)
             if (fl & 1) { bg = rgb565(38, 79, 160); fg = 0xFFFF; }
             if (fl & 4) { bg = rgb565(230, 200, 60); fg = 0; }
             if (fl & 8) { bg = rgb565(255, 90, 30); fg = 0xFFFF; }
+            if (fl & 16) { bg = rgb565(20, 50, 100); fg = rgb565(140, 200, 255); }
+            if (fl & 32) { bg = rgb565(30, 150, 80); fg = 0xFFFF; }
             if (fl & 2) { bg = mode == MODE_SELECT ? rgb565(255, 190, 50) : rgb565(200, 200, 200); fg = 0; }
             int px = ox + x * F->w, py = oy + y * F->h;
             fb_glyph(F, px, py, wide || !zt_wide(c.ch) ? c.ch : ' ', fg, bg);
@@ -531,9 +621,20 @@ static void render(void)
             fb_fill(fb_w - 3, by, 3, bh, rgb565(190, 140, 240));
         }
     }
+    if (mode == MODE_LINK && nlk) {     /* chosen URL at the bottom; long ones end in .. */
+        char line[MAXCOLS + 16];
+        int room = fb_w / UI->w - 1;
+        uint16_t bg = rgb565(30, 110, 60);
+        int k = snprintf(line, sizeof line, "%d/%d ", lk_cur + 1, nlk), len = strlen(lk[lk_cur].url);
+        if (room > (int)sizeof line - 1) room = sizeof line - 1;
+        if (k + len > room) snprintf(line + k, sizeof line - k, "%.*s..", room - k - 2, lk[lk_cur].url);
+        else snprintf(line + k, sizeof line - k, "%s", lk[lk_cur].url);
+        fb_fill(0, fb_h - UI->h - 2, fb_w, UI->h + 2, bg);
+        fb_text(UI, 3, fb_h - UI->h - 1, line, 0xFFFF, bg);
+    }
     if (toast_until) {
         int w = text_cells(toast_msg) * UI->w + 8;
-        int x = fb_w - w, y = fb_h - UI->h - 2;
+        int x = fb_w - w, y = fb_h - (mode == MODE_LINK ? 2 : 1) * (UI->h + 2);
         fb_fill(x, y, w, UI->h + 2, rgb565(47, 111, 235));
         fb_text(UI, x + 4, y + 1, toast_msg, 0xFFFF, rgb565(47, 111, 235));
     }
@@ -719,6 +820,71 @@ static void run(const char *a0, const char *a1, const char *a2, const char *a3)
     }
 }
 
+/* zerobrowser takes over the screen and keyboard until it exits; meanwhile
+ * the pty is still read so the program in the terminal keeps running */
+static void open_url(const char *u)
+{
+    T.view = 0;
+    set_mode(MODE_TERM);
+    if (browser) return;
+    browser_done = 0;
+    pid_t p = fork();
+    if (p == 0) {
+        int nul = open("/dev/null", O_RDWR);
+        if (nul >= 0) { dup2(nul, 0); dup2(nul, 1); dup2(nul, 2); }
+        execlp("zerobrowser", "zerobrowser", u, (char *)NULL);
+        _exit(127);
+    }
+    if (p > 0) { browser = p; input_reset(); }     /* also stops key repeat */
+}
+
+static void link_start(void)
+{
+    links_scan();
+    if (!nlk) { toast(TR(S_NOLINK), 1200); return; }
+    lk_cur = nlk - 1;   /* the newest one, nearest the prompt */
+    set_mode(MODE_LINK);
+    toast(TR(S_LINK), 2500);
+}
+
+/* a program asked for a URL to be opened (ztopen / $BROWSER): confirm first */
+static void osc_open(const char *u, int n)
+{
+    if (browser || n > 4000 || (strncmp(u, "https://", 8) && strncmp(u, "http://", 7))) return;
+    for (int i = 0; i < n; i++) if ((unsigned char)u[i] <= ' ' || u[i] == 0x7F) return;
+    while (nlk) free(lk[--nlk].url);
+    link_add(u, n, -1, 0, -1, 0);
+    if (!nlk) return;
+    lk_cur = 0;
+    T.view = 0;
+    set_mode(MODE_LINK);
+    toast(TR(S_LINK), 2500);
+}
+
+static void link_key(struct keyev k)
+{
+    int c = k.key;
+    switch (c) {
+    case '\t': lk_cur += k.mods & M_SHIFT ? -1 : 1; break;
+    case K_DOWN: case K_RIGHT: case 'x': case 'c': case 'n': case '>': lk_cur++; break;
+    case K_UP: case K_LEFT: case 'f': case 'z': case 'N': case '<': lk_cur--; break;
+    case '\r': case 'o': open_url(lk[lk_cur].url); return;
+    case 'y': {
+        char m[80];
+        if (clip_add(lk[lk_cur].url, strlen(lk[lk_cur].url)) == 0) snprintf(m, sizeof m, TR(S_COPIED), (int)strlen(lk[lk_cur].url));
+        else snprintf(m, sizeof m, "%s", TR(S_EMPTY));
+        T.view = 0;
+        set_mode(MODE_TERM);
+        toast(m, 1400);
+        return;
+    }
+    case 27: case 'q': T.view = 0; set_mode(MODE_TERM); return;
+    default: return;
+    }
+    lk_cur = (lk_cur + nlk) % nlk;
+    need = 1;
+}
+
 static void brightness(int dir)
 {
     char b[32];
@@ -766,6 +932,7 @@ static int shortcut(int c)
     case 's': sel_start(); return 1;
     case 'u': scroll_start(); return 1;
     case 'f': search_open(1); return 1;
+    case 'o': if (mode == MODE_MENU || mode == MODE_QR) set_mode(MODE_TERM); link_start(); return 1;
     case 'v': if (mode != MODE_TERM) set_mode(MODE_TERM); do_paste(); return 1;
     case '1': case '-': if (mode != MODE_TERM) set_mode(MODE_TERM); apply_font(fi - 1, 1); return 1;
     case '2': case '=': case '+': if (mode != MODE_TERM) set_mode(MODE_TERM); apply_font(fi + 1, 1); return 1;
@@ -913,6 +1080,7 @@ static void scroll_key(struct keyev k)
     case '/': search_open(1); break;
     case '?': search_open(-1); break;
     case 'n': case 'N': search_step(k.key == 'n' ? s_dir : -s_dir); break;
+    case 'o': link_start(); break;
     case '<': search_step(1); break;       /* towards older lines */
     case '>': search_step(-1); break;      /* towards newer lines */
     case K_UP: case 'f': case 'k': scroll_by(1); break;
@@ -935,6 +1103,7 @@ static void on_key(struct keyev k)
     if (system_key(c)) return;
     if (mode == MODE_SELECT) { sel_key(k); return; }
     if (mode == MODE_SCROLL) { scroll_key(k); return; }
+    if (mode == MODE_LINK) { link_key(k); return; }
     if (mode == MODE_QR) {
         if (lower == 'x') { http_stop(); set_mode(MODE_TERM); toast(TR(S_WEBOFF), 1200); }
         else set_mode(MODE_TERM);
@@ -971,12 +1140,16 @@ static void on_signal(int s)
     if (s == SIGCHLD) {
         int st;
         pid_t p;
-        while ((p = waitpid(-1, &st, WNOHANG)) > 0) if (p == child) quit = 1;
+        while ((p = waitpid(-1, &st, WNOHANG)) > 0) {
+            if (p == child) quit = 1;
+            if (p == browser) { browser_st = st; browser_done = 1; }
+        }
     } else quit = 1;
 }
 
 static void reply_cb(const char *s, int n) { pty_write(s, n); }
 static void clip_cb(const char *s, int n) { clip_add(s, n); }
+static void open_cb(const char *s, int n) { osc_open(s, n); }
 
 static void spawn(char **cmd)
 {
@@ -992,6 +1165,8 @@ static void spawn(char **cmd)
         setenv("SHELL", sh, 1);
         setenv("TERM", "xterm-256color", 1);
         setenv("ZEROTERM", VERSION, 1);
+        setenv("BROWSER", "ztopen", 1);     /* xdg-open and friends end up in zerobrowser */
+        if (ttyname(0)) setenv("ZEROTERM_TTY", ttyname(0), 1);
         unsetenv("COLUMNS"); unsetenv("LINES");
         signal(SIGPIPE, SIG_DFL);
         if (cmd) { execvp(cmd[0], cmd); perror(cmd[0]); _exit(127); }
@@ -1014,6 +1189,22 @@ static int cli_copy(void)
     return b && n > 0 && clip_add(b, n) == 0 ? 0 : 1;
 }
 
+/* Hands a URL to the zeroterm we run in. Writes to the terminal device by
+ * name, since browser launchers are often detached from the controlling tty. */
+static int cli_open(const char *u)
+{
+    const char *tty = getenv("ZEROTERM_TTY");
+    if (!u || !*u) { fprintf(stderr, "usage: ztopen URL\n"); return 2; }
+    if (!tty || !getenv("ZEROTERM")) { fprintf(stderr, "ztopen: not running inside zeroterm\n"); return 1; }
+    if (strncmp(u, "https://", 8) && strncmp(u, "http://", 7)) { fprintf(stderr, "ztopen: only http(s) URLs\n"); return 1; }
+    for (const char *c = u; *c; c++) if ((unsigned char)*c <= ' ' || *c == 0x7F) return 1;
+    int fd = open(tty, O_WRONLY | O_NOCTTY);
+    if (fd < 0) { perror(tty); return 1; }
+    dprintf(fd, "\033]7770;open;%s\007", u);
+    close(fd);
+    return 0;
+}
+
 static int cli_paste(void)
 {
     int len, w = 0, r;
@@ -1029,12 +1220,15 @@ int main(int argc, char **argv)
     char **cmd = NULL;
     if (!strcmp(me, "ztcopy") || (argc > 1 && !strcmp(argv[1], "--copy"))) return cli_copy();
     if (!strcmp(me, "ztpaste") || (argc > 1 && !strcmp(argv[1], "--paste"))) return cli_paste();
+    if (!strcmp(me, "ztopen")) return cli_open(argv[1]);
+    if (argc > 1 && !strcmp(argv[1], "--open")) return cli_open(argv[2]);
     if (argc > 1 && !strcmp(argv[1], "-e") && argc > 2) cmd = argv + 2;
     else if (argc > 1) {
         printf("zeroterm " VERSION " - terminal for the M5 CardputerZero\n"
                "  zeroterm [-e command args...]   run on the framebuffer\n"
                "  zeroterm --copy | ztcopy        stdin -> clipboard\n"
-               "  zeroterm --paste | ztpaste      clipboard -> stdout\n");
+               "  zeroterm --paste | ztpaste      clipboard -> stdout\n"
+               "  zeroterm --open URL | ztopen    open URL in zerobrowser (asks first)\n");
         return strcmp(argv[1], "--help") && strcmp(argv[1], "-h");
     }
 
@@ -1060,6 +1254,7 @@ int main(int argc, char **argv)
     term_init(&T, 1, 1);
     T.reply = reply_cb;
     T.setclip = clip_cb;
+    T.openurl = open_cb;
     apply_font(fi, 0);
     spawn(cmd);
     input_init(getenv("ZEROTERM_INPUT"));
@@ -1072,9 +1267,9 @@ int main(int argc, char **argv)
         long now = now_ms();
 
         p[n].fd = master;
-        p[n].events = (mode == MODE_SELECT ? 0 : POLLIN) | (wlen ? POLLOUT : 0);
+        p[n].events = (mode == MODE_SELECT || mode == MODE_LINK ? 0 : POLLIN) | (wlen ? POLLOUT : 0);
         n++;
-        ni = input_fds(ifd, 8);
+        ni = browser ? 0 : input_fds(ifd, 8);  /* the browser owns the keyboard */
         for (int i = 0; i < ni; i++) { p[n].fd = ifd[i]; p[n].events = POLLIN; n++; }
         if (http_running() && now - http_last_ms > HTTP_IDLE_MS) { http_stop(); invalidate(); }
         nh = http_fds(hfd, hev, 12);
@@ -1082,7 +1277,7 @@ int main(int argc, char **argv)
 
         int to = http_running() ? 5000 : -1, r;
 #define SOONER(v) do { long v_ = (v); if (v_ < 0) v_ = 0; if (to < 0 || v_ < to) to = (int)v_; } while (0)
-        if (need && mode != MODE_MENU && mode != MODE_QR) SOONER(last_render + FRAME_MS - now);
+        if (need && !browser && mode != MODE_MENU && mode != MODE_QR) SOONER(last_render + FRAME_MS - now);
         if (toast_until) SOONER(toast_until - now);
         if ((r = input_repeat_due()) >= 0) SOONER(r);
 
@@ -1105,21 +1300,30 @@ int main(int argc, char **argv)
             int k = input_read(ifd[i], ev, 32);
             for (int j = 0; j < k && !quit; j++) on_key(ev[j]);
         }
-        if (input_repeat(ev)) on_key(ev[0]);
+        if (!browser && input_repeat(ev)) on_key(ev[0]);
         for (int i = 0; i < nh; i++)
             if (p[1 + ni + i].revents) http_handle(hfd[i], p[1 + ni + i].revents);
 
+        if (browser_done) {
+            int st = browser_st;
+            browser = 0; browser_done = 0;
+            input_reset();
+            fb_fill(0, 0, fb_w, fb_h, 0);
+            invalidate();
+            if (WIFEXITED(st) && WEXITSTATUS(st) == 127) toast(TR(S_NOBROWSER), 2000);
+        }
         now = now_ms();
         if (toast_until && now >= toast_until) { toast_until = 0; invalidate(); }
         int badge = input_sticky() | http_running() << 8;
         if (badge != last_badge) { last_badge = badge; invalidate(); }
-        if (need && mode != MODE_MENU && mode != MODE_QR && now - last_render >= FRAME_MS) {
+        if (need && !browser && mode != MODE_MENU && mode != MODE_QR && now - last_render >= FRAME_MS) {
             render();
             last_render = now;
         }
     }
     http_stop();
     if (child > 0) kill(child, SIGHUP);
+    if (browser) kill(browser, SIGTERM);
     fb_fill(0, 0, fb_w, fb_h, 0);
     return 0;
 }

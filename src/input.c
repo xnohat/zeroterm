@@ -218,6 +218,18 @@ int input_read(int fd, struct keyev *out, int max)
     return n;
 }
 
+void input_reset(void)
+{
+    struct input_event ev[16];
+    for (int i = 0; i < ndev; i++) {
+        while (read(devs[i].fd, ev, sizeof ev) > 0) {}
+        devs[i].held = 0;
+    }
+    memset(sticky, 0, sizeof sticky);
+    tap = -1;
+    rep.on = 0;
+}
+
 int input_repeat_due(void)
 {
     if (!rep.on) return -1;

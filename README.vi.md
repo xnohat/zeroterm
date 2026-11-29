@@ -23,15 +23,16 @@ Terminal siêu nhẹ cho **M5Stack CardputerZero** (màn hình 320×170, bàn ph
 6. [Cuộn lại màn hình](#cuộn-lại-màn-hình)
 7. [Chọn và copy](#chọn-và-copy)
 8. [Dán](#dán)
-9. [Web clipboard qua mã QR](#web-clipboard-qua-mã-qr)
-10. [Clipboard từ dòng lệnh: ztcopy và ztpaste](#clipboard-từ-dòng-lệnh-ztcopy-và-ztpaste)
-11. [Ngôn ngữ](#ngôn-ngữ)
-12. [File cấu hình](#file-cấu-hình)
-13. [Build từ mã nguồn](#build-từ-mã-nguồn)
-14. [Cấu trúc mã nguồn](#cấu-trúc-mã-nguồn)
-15. [Xử lý sự cố](#xử-lý-sự-cố)
-16. [Bảo mật](#bảo-mật)
-17. [Tài liệu tham khảo](#tài-liệu-tham-khảo)
+9. [Link](#link)
+10. [Web clipboard qua mã QR](#web-clipboard-qua-mã-qr)
+11. [Clipboard từ dòng lệnh: ztcopy và ztpaste](#clipboard-từ-dòng-lệnh-ztcopy-và-ztpaste)
+12. [Ngôn ngữ](#ngôn-ngữ)
+13. [File cấu hình](#file-cấu-hình)
+14. [Build từ mã nguồn](#build-từ-mã-nguồn)
+15. [Cấu trúc mã nguồn](#cấu-trúc-mã-nguồn)
+16. [Xử lý sự cố](#xử-lý-sự-cố)
+17. [Bảo mật](#bảo-mật)
+18. [Tài liệu tham khảo](#tài-liệu-tham-khảo)
 
 ---
 
@@ -56,7 +57,7 @@ Gói cài các file sau:
 | `/usr/share/APPLaunch/applications/zeroterm.desktop` | mục trong launcher |
 | `/usr/share/APPLaunch/share/images/zeroterm.png` | icon |
 | `/usr/share/zeroterm/wide-*.bin` | font chữ Trung, Nhật, Hàn (chỉ đọc khi cần) |
-| `/usr/bin/zeroterm`, `/usr/bin/ztcopy`, `/usr/bin/ztpaste` | lệnh dùng trong shell |
+| `/usr/bin/zeroterm`, `/usr/bin/ztcopy`, `/usr/bin/ztpaste`, `/usr/bin/ztopen` | lệnh dùng trong shell |
 
 Gói phụ thuộc `libc6` và `libqrencode4` (có sẵn trên image của CardputerZero).
 
@@ -123,6 +124,7 @@ Phím tắt của zeroterm đều dùng **Alt**, nên Ctrl+C, Ctrl+V… vẫn đ
 | **Fn+H** | Bảng trợ giúp |
 | **Alt+U** | Chế độ cuộn (phím đơn, xem [Cuộn lại màn hình](#cuộn-lại-màn-hình)) |
 | **Alt+F** | Tìm trong lịch sử cuộn (từ khóa hoặc regex) |
+| **Alt+O** | Chọn link trên màn hình và mở bằng ZeroBrowser (xem [Link](#link)) |
 | Fn+L / Fn+M | Cuộn lại / cuộn tới một trang (ngoài vim, htop…) |
 | Shift + Fn+L / Fn+M | Cuộn trang kể cả khi đang trong vim, less… |
 | Alt hoặc Shift + Fn+F / Fn+X | Cuộn từng dòng |
@@ -131,7 +133,7 @@ Phím tắt của zeroterm đều dùng **Alt**, nên Ctrl+C, Ctrl+V… vẫn đ
 
 | Phím | Tác dụng |
 |---|---|
-| Q / S / U / F / V / 1 / 2 | Giống các phím tắt Alt ở trên |
+| Q / S / U / F / O / V / 1 / 2 | Giống các phím tắt Alt ở trên |
 | L | Đổi ngôn ngữ giao diện |
 | X | Thoát zeroterm |
 | Esc hoặc phím khác | Đóng bảng trợ giúp |
@@ -236,6 +238,23 @@ set -g set-clipboard on
 - **Alt+V** dán clipboard hiện tại (mục mới nhất) vào terminal.
 - Dán dùng chế độ *bracketed paste* khi chương trình hỗ trợ (bash, zsh, vim…), nên dán nhiều dòng **không tự chạy** từng dòng. Ký tự Esc trong nội dung dán bị lọc bỏ để nội dung dán không thể giả lệnh điều khiển.
 - Muốn dán một mục cũ hơn: mở web clipboard, bấm **Gõ vào terminal** ở mục đó, hoặc **Đặt làm hiện tại** rồi bấm Alt+V.
+
+---
+
+## Link
+
+**Alt+O** (hoặc **O** trong chế độ cuộn) tìm các link `http://`, `https://` trên màn hình. Link đang chọn tô xanh lá, các link khác xanh dương, thanh dưới cùng hiện địa chỉ đầy đủ. Link dài tới sát mép phải thì được nối tiếp sang dòng dưới, nên link dài (như link đăng nhập Claude Code) vẫn lấy đủ.
+
+| Phím | Tác dụng |
+|---|---|
+| Tab, Fn+X / Fn+F, n / N, > / < | Link kế tiếp / trước đó |
+| **Enter** (hoặc O) | Mở bằng [ZeroBrowser](https://github.com/xnohat/zerobrowser) |
+| Y | Copy link |
+| Esc / Q | Về terminal |
+
+ZeroBrowser chiếm màn hình và bàn phím; thoát nó (Q) là quay lại terminal. Chương trình trong terminal vẫn chạy tiếp, clipboard dùng chung nên mã copy trong trình duyệt dán lại được bằng Alt+V.
+
+Chương trình cũng mở link được: zeroterm đặt `BROWSER=ztopen`, nên `xdg-open URL` (và các tool theo `$BROWSER`, ví dụ `claude /login`) sẽ nhờ zeroterm mở. Thanh link hiện ra trước, bấm Enter để mở, Esc để từ chối. Lệnh `ztopen URL` làm việc này bằng tay.
 
 ---
 
