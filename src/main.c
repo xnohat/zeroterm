@@ -18,23 +18,31 @@
 #include <unistd.h>
 #include "zt.h"
 
-#define VERSION "0.1.6"
+#define VERSION "0.1.7"
 #define HTTP_IDLE_MS (10 * 60 * 1000)
 #define FRAME_MS 16
 
 enum { MODE_TERM, MODE_SELECT, MODE_MENU, MODE_QR, MODE_SCROLL, MODE_LINK };
 
-static struct term T;
+/* tabs: each one is a shell on its own pty with its own screen and scrollback */
+#define MAXTAB 8
+struct tab {
+    struct term t;
+    int fd;                 /* pty master */
+    pid_t pid;
+    char *wq; int wlen, wcap;   /* bytes waiting to be written to the pty */
+};
+static struct tab *tabs[MAXTAB];
+static int ntab, ctab;
+static struct tab *tw;      /* tab whose output is being parsed (for replies) */
+#define T (tabs[ctab]->t)
+
 static int fi = 1, lang, cfg_port = 8080;
 static const struct font *F, *UI;
 static int ox, oy;
-static int master = -1;
-static pid_t child;
 static volatile sig_atomic_t quit;
 static uint64_t cache[MAXROWS][MAXCOLS];
 static int mode, need = 1, last_badge = -1;
-static char *wq;
-static int wlen, wcap;
 static char toast_msg[80];
 static long toast_until;
 static int sel_x, sel_y, anc_x, anc_y, marking;    /* y is relative to the live screen */
@@ -44,41 +52,46 @@ static int sel_x, sel_y, anc_x, anc_y, marking;    /* y is relative to the live 
 static const char *const lang_code[NLANG] = { "en", "vi", "zh", "ja", "ko" };
 const char *zt_lang(void) { return lang_code[lang]; }
 
-enum { S_COPIED, S_EMPTY, S_SELECT, S_NONET, S_NOQR, S_WEBOFF, S_WEBFAIL, S_BRIGHT, S_SCROLL, S_NOTFOUND, S_WRAPPED, S_NOLINK, S_LINK, S_NOBROWSER, S_NSTR };
+enum { S_COPIED, S_EMPTY, S_SELECT, S_NONET, S_NOQR, S_WEBOFF, S_WEBFAIL, S_BRIGHT, S_SCROLL, S_NOTFOUND, S_WRAPPED, S_NOLINK, S_LINK, S_NOBROWSER, S_TAB, S_TABMAX, S_TABFAIL, S_NSTR };
 static const char *const str[NLANG][S_NSTR] = {
     { "Copied %d chars", "Clipboard is empty", "SELECT: v mark, Enter copy", "No network",
       "QR library missing", "Web clipboard off", "Cannot start web server", "Brightness %d%%",
       "f x line  z c page  / find  < > match  q exit",
       "Pattern not found", "Search wrapped", "No links on screen",
-      "LINK: Enter open  y copy  Tab next  q exit", "zerobrowser is not installed" },
+      "LINK: Enter open  y copy  Tab next  q exit", "zerobrowser is not installed",
+      "Tab %d/%d", "At most %d tabs", "Cannot open a new tab" },
     { "Đã copy %d ký tự", "Clipboard trống", "CHỌN: v đánh dấu, Enter copy", "Không có mạng",
       "Thiếu thư viện QR", "Đã tắt web clipboard", "Không mở được web server", "Độ sáng %d%%",
       "f x dòng  z c trang  / tìm  < > kết quả  q thoát",
       "Không tìm thấy", "Đã tìm lại từ đầu", "Không có link trên màn hình",
-      "LINK: Enter mở  y copy  Tab link khác  q thoát", "Chưa cài zerobrowser" },
+      "LINK: Enter mở  y copy  Tab link khác  q thoát", "Chưa cài zerobrowser",
+      "Tab %d/%d", "Tối đa %d tab", "Không mở được tab mới" },
     { "已复制 %d 个字符", "剪贴板为空", "选择: v 标记, Enter 复制", "无网络",
       "缺少 QR 库", "网页剪贴板已关闭", "无法启动网页服务", "亮度 %d%%",
       "f x 行  z c 页  / 搜索  < > 结果  q 退出",
       "未找到", "已从另一端继续搜索", "屏幕上没有链接",
-      "链接: Enter 打开  y 复制  Tab 下一个  q 退出", "未安装 zerobrowser" },
+      "链接: Enter 打开  y 复制  Tab 下一个  q 退出", "未安装 zerobrowser",
+      "标签页 %d/%d", "最多 %d 个标签页", "无法打开新标签页" },
     { "%d 文字コピーしました", "クリップボードは空です", "選択: v マーク, Enter コピー", "ネットワークなし",
       "QR ライブラリなし", "Web クリップボード停止", "Web サーバー起動失敗", "明るさ %d%%",
       "f x 行  z c ページ  / 検索  < > 結果  q 終了",
       "見つかりません", "反対側から再検索しました", "画面にリンクがありません",
-      "リンク: Enter 開く  y コピー  Tab 次  q 終了", "zerobrowser が未インストール" },
+      "リンク: Enter 開く  y コピー  Tab 次  q 終了", "zerobrowser が未インストール",
+      "タブ %d/%d", "タブは最大 %d 個", "新しいタブを開けません" },
     { "%d자 복사됨", "클립보드가 비어 있음", "선택: v 표시, Enter 복사", "네트워크 없음",
       "QR 라이브러리 없음", "웹 클립보드 꺼짐", "웹 서버 시작 실패", "밝기 %d%%",
       "f x 줄  z c 페이지  / 검색  < > 결과  q 종료",
       "찾을 수 없음", "반대쪽부터 다시 검색함", "화면에 링크 없음",
-      "링크: Enter 열기  y 복사  Tab 다음  q 종료", "zerobrowser 미설치" },
+      "링크: Enter 열기  y 복사  Tab 다음  q 종료", "zerobrowser 미설치",
+      "탭 %d/%d", "탭은 최대 %d개", "새 탭을 열 수 없음" },
 };
 #define TR(i) str[lang][i]
 
 static const char *const menu_txt[NLANG][12] = {
     { "zeroterm " VERSION "  [English]",
       "Alt+Q  QR / web clipboard",
-      "Alt+S  Select & copy",
-      "Alt+V  Paste",
+      "Alt+S  Select & copy   Alt+V  Paste",
+      "Alt+T  New tab   Alt+N/P  Next/prev tab",
       "Alt+1  Smaller text      Alt+2  Bigger text",
       "Fn+L/M  Page up/down   Alt+Fn+F/X  Line",
       "Alt+U  Scroll   Alt+F  Search (/ ? < >)",
@@ -88,8 +101,8 @@ static const char *const menu_txt[NLANG][12] = {
       "Esc closes this help (Fn+H)", NULL },
     { "zeroterm " VERSION "  [Tiếng Việt]",
       "Alt+Q  QR / web clipboard",
-      "Alt+S  Chọn & copy",
-      "Alt+V  Dán",
+      "Alt+S  Chọn & copy   Alt+V  Dán",
+      "Alt+T  Tab mới   Alt+N/P  Tab sau/trước",
       "Alt+1  Chữ nhỏ hơn       Alt+2  Chữ to hơn",
       "Fn+L/M  Cuộn trang   Alt+Fn+F/X  Từng dòng",
       "Alt+U  Cuộn   Alt+F  Tìm kiếm (/ ? < >)",
@@ -99,8 +112,8 @@ static const char *const menu_txt[NLANG][12] = {
       "Esc đóng bảng này (Fn+H)", NULL },
     { "zeroterm " VERSION "  [中文]",
       "Alt+Q  二维码 / 网页剪贴板",
-      "Alt+S  选择并复制",
-      "Alt+V  粘贴",
+      "Alt+S  选择并复制   Alt+V  粘贴",
+      "Alt+T  新标签页   Alt+N/P  下一个/上一个",
       "Alt+1  缩小字体    Alt+2  放大字体",
       "Fn+L/M  翻页   Alt+Fn+F/X  逐行",
       "Alt+U  滚动   Alt+F  搜索 (/ ? < >)",
@@ -110,8 +123,8 @@ static const char *const menu_txt[NLANG][12] = {
       "Esc 关闭帮助 (Fn+H)", NULL },
     { "zeroterm " VERSION "  [日本語]",
       "Alt+Q  QR / Web クリップボード",
-      "Alt+S  選択してコピー",
-      "Alt+V  貼り付け",
+      "Alt+S  選択してコピー   Alt+V  貼り付け",
+      "Alt+T  新しいタブ   Alt+N/P  次/前のタブ",
       "Alt+1  文字を小さく  Alt+2  文字を大きく",
       "Fn+L/M  ページ   Alt+Fn+F/X  1 行",
       "Alt+U  スクロール   Alt+F  検索 (/ ? < >)",
@@ -121,8 +134,8 @@ static const char *const menu_txt[NLANG][12] = {
       "Esc でヘルプを閉じる (Fn+H)", NULL },
     { "zeroterm " VERSION "  [한국어]",
       "Alt+Q  QR / 웹 클립보드",
-      "Alt+S  선택 및 복사",
-      "Alt+V  붙여넣기",
+      "Alt+S  선택 및 복사   Alt+V  붙여넣기",
+      "Alt+T  새 탭   Alt+N/P  다음/이전 탭",
       "Alt+1  글자 작게    Alt+2  글자 크게",
       "Fn+L/M  페이지   Alt+Fn+F/X  한 줄",
       "Alt+U  스크롤   Alt+F  검색 (/ ? < >)",
@@ -179,29 +192,31 @@ static void cfg_save(void)
 }
 
 /* ---- pty output queue ---- */
-static void pty_flush(void)
+static void pty_flush(struct tab *b)
 {
-    while (wlen > 0) {
-        ssize_t w = write(master, wq, wlen);
+    while (b->wlen > 0) {
+        ssize_t w = write(b->fd, b->wq, b->wlen);
         if (w < 0 && errno == EINTR) continue;
         if (w <= 0) break;
-        memmove(wq, wq + w, wlen - w);
-        wlen -= w;
+        memmove(b->wq, b->wq + w, b->wlen - w);
+        b->wlen -= w;
     }
 }
 
-static void pty_write(const char *s, int n)
+static void tab_write(struct tab *b, const char *s, int n)
 {
-    if (n <= 0 || wlen + n > 4 * CLIP_MAX) return;
-    if (wlen + n > wcap) {
-        char *np = realloc(wq, (wlen + n) * 2);
+    if (n <= 0 || b->wlen + n > 4 * CLIP_MAX) return;
+    if (b->wlen + n > b->wcap) {
+        char *np = realloc(b->wq, (b->wlen + n) * 2);
         if (!np) return;
-        wq = np; wcap = (wlen + n) * 2;
+        b->wq = np; b->wcap = (b->wlen + n) * 2;
     }
-    memcpy(wq + wlen, s, n);
-    wlen += n;
-    pty_flush();
+    memcpy(b->wq + b->wlen, s, n);
+    b->wlen += n;
+    pty_flush(b);
 }
+
+static void pty_write(const char *s, int n) { tab_write(tabs[ctab], s, n); }
 
 static void paste(const char *s, int n)
 {
@@ -486,11 +501,13 @@ static void apply_font(int idx, int announce)
     if (rows > MAXROWS) rows = MAXROWS;
     ox = (fb_w - cols * F->w) / 2;
     oy = (fb_h - rows * F->h) / 2;
-    term_resize(&T, cols, rows);
+    ws.ws_col = cols; ws.ws_row = rows; ws.ws_xpixel = fb_w; ws.ws_ypixel = fb_h;
+    for (int i = 0; i < ntab; i++) {
+        term_resize(&tabs[i]->t, cols, rows);
+        if (tabs[i]->fd >= 0) ioctl(tabs[i]->fd, TIOCSWINSZ, &ws);
+    }
     fb_fill(0, 0, fb_w, fb_h, 0);
     invalidate();
-    ws.ws_col = cols; ws.ws_row = rows; ws.ws_xpixel = fb_w; ws.ws_ypixel = fb_h;
-    if (master >= 0) ioctl(master, TIOCSWINSZ, &ws);
     if (announce) {
         char m[40];
         snprintf(m, sizeof m, "%s  %dx%d", F->name, cols, rows);
@@ -518,11 +535,15 @@ static uint16_t dim(uint16_t a, uint16_t b)     /* halfway between two colours *
 static void draw_badge(void)
 {
     static const char *const names[3] = { "SHIFT", "CTRL", "ALT" };
-    char label[16];
+    char label[24];
     int st = input_sticky(), x = fb_w;
-    for (int m = 0; m < 4; m++) {
+    for (int m = 0; m < 5; m++) {
         uint16_t bg;
-        if (m == 3) {
+        if (m == 4) {
+            if (ntab < 2) continue;
+            snprintf(label, sizeof label, "%d/%d", ctab + 1, ntab);
+            bg = rgb565(60, 140, 220);
+        } else if (m == 3) {
             if (!http_running()) continue;
             snprintf(label, sizeof label, "WEB");
             bg = rgb565(30, 170, 80);
@@ -923,11 +944,16 @@ static int system_key(int k)
 
 static void scroll_start(void);
 static void search_open(int dir);
+static void tab_new(void);
+static void tab_switch(int i);
 
 /* returns 1 when the key was an application shortcut */
 static int shortcut(int c)
 {
     switch (c) {
+    case 't': tab_new(); return 1;
+    case 'n': tab_switch(ctab + 1); return 1;
+    case 'p': tab_switch(ctab - 1); return 1;
     case 'q': do_qr(); return 1;
     case 's': sel_start(); return 1;
     case 'u': scroll_start(); return 1;
@@ -1135,28 +1161,36 @@ static void on_key(struct keyev k)
 }
 
 /* ---- process ---- */
+static volatile pid_t dead[16];     /* exited shells, filled in by the signal handler */
+
 static void on_signal(int s)
 {
     if (s == SIGCHLD) {
         int st;
         pid_t p;
         while ((p = waitpid(-1, &st, WNOHANG)) > 0) {
-            if (p == child) quit = 1;
-            if (p == browser) { browser_st = st; browser_done = 1; }
+            if (p == browser) { browser_st = st; browser_done = 1; continue; }
+            for (int i = 0; i < 16; i++) if (!dead[i]) { dead[i] = p; break; }
         }
     } else quit = 1;
 }
 
-static void reply_cb(const char *s, int n) { pty_write(s, n); }
+static void reply_cb(const char *s, int n) { tab_write(tw ? tw : tabs[ctab], s, n); }
 static void clip_cb(const char *s, int n) { clip_add(s, n); }
-static void open_cb(const char *s, int n) { osc_open(s, n); }
-
-static void spawn(char **cmd)
+static void open_cb(const char *s, int n)
 {
-    struct winsize ws = { .ws_row = T.rows, .ws_col = T.cols, .ws_xpixel = fb_w, .ws_ypixel = fb_h };
-    child = forkpty(&master, NULL, NULL, &ws);
-    if (child < 0) { perror("forkpty"); exit(1); }
-    if (child == 0) {
+    for (int i = 0; i < ntab; i++)      /* a background tab asking: bring it up */
+        if (tabs[i] == tw && i != ctab) tab_switch(i);
+    osc_open(s, n);
+}
+
+/* starts a shell (or cmd) on a new pty in dir; -1 on failure */
+static int spawn(struct tab *b, char **cmd, const char *dir)
+{
+    struct winsize ws = { .ws_row = b->t.rows, .ws_col = b->t.cols, .ws_xpixel = fb_w, .ws_ypixel = fb_h };
+    b->pid = forkpty(&b->fd, NULL, NULL, &ws);
+    if (b->pid < 0) return -1;
+    if (b->pid == 0) {
         struct passwd *pw = getpwuid(getuid());
         const char *sh = getenv("SHELL"), *home = getenv("HOME");
         char a0[64];
@@ -1169,16 +1203,100 @@ static void spawn(char **cmd)
         if (ttyname(0)) setenv("ZEROTERM_TTY", ttyname(0), 1);
         unsetenv("COLUMNS"); unsetenv("LINES");
         signal(SIGPIPE, SIG_DFL);
+        signal(SIGCHLD, SIG_DFL);
         if (cmd) { execvp(cmd[0], cmd); perror(cmd[0]); _exit(127); }
-        if (home && chdir(home) < 0) {}
+        if ((!dir || chdir(dir) < 0) && home && chdir(home) < 0) {}
         const char *base = strrchr(sh, '/');
         snprintf(a0, sizeof a0, "-%s", base ? base + 1 : sh);    /* login shell */
         execl(sh, a0, (char *)NULL);
         perror(sh);
         _exit(127);
     }
-    fcntl(master, F_SETFL, fcntl(master, F_GETFL) | O_NONBLOCK);
-    fcntl(master, F_SETFD, FD_CLOEXEC);
+    fcntl(b->fd, F_SETFL, fcntl(b->fd, F_GETFL) | O_NONBLOCK);
+    fcntl(b->fd, F_SETFD, FD_CLOEXEC);
+    return 0;
+}
+
+static void tab_toast(void)
+{
+    char m[40];
+    snprintf(m, sizeof m, TR(S_TAB), ctab + 1, ntab);
+    toast(m, 900);
+}
+
+static void tab_show(int i)
+{
+    ctab = i;
+    T.view = 0;
+    prompt = 0; sqlen = 0;
+    search_compile();
+    set_mode(MODE_TERM);
+    tab_toast();
+}
+
+static void tab_switch(int i)
+{
+    if (ntab < 2) { if (mode != MODE_TERM) set_mode(MODE_TERM); tab_toast(); return; }
+    tab_show((i + ntab) % ntab);
+}
+
+static struct tab *tab_alloc(void)
+{
+    struct tab *b = calloc(1, sizeof *b);   /* zeroed: term_init expects that */
+    if (!b) return NULL;
+    term_init(&b->t, ntab ? T.cols : 1, ntab ? T.rows : 1);
+    if (!b->t.sb) { free(b); return NULL; }
+    b->fd = -1;
+    b->t.reply = reply_cb;
+    b->t.setclip = clip_cb;
+    b->t.openurl = open_cb;
+    return b;
+}
+
+static void tab_free(struct tab *b)
+{
+    if (b->fd >= 0) close(b->fd);
+    free(b->t.sb);
+    free(b->wq);
+    free(b);
+}
+
+/* a new shell in the directory of the current one */
+static void tab_new(void)
+{
+    char dir[512], link[32];
+    ssize_t n = -1;
+    if (ntab >= MAXTAB) {
+        char m[40];
+        snprintf(m, sizeof m, TR(S_TABMAX), MAXTAB);
+        if (mode != MODE_TERM) set_mode(MODE_TERM);
+        toast(m, 1200);
+        return;
+    }
+    snprintf(link, sizeof link, "/proc/%d/cwd", (int)tabs[ctab]->pid);
+    n = readlink(link, dir, sizeof dir - 1);
+    dir[n > 0 ? n : 0] = 0;
+    struct tab *b = tab_alloc();
+    if (b && spawn(b, NULL, n > 0 ? dir : NULL) < 0) { tab_free(b); b = NULL; }
+    if (!b) { if (mode != MODE_TERM) set_mode(MODE_TERM); toast(TR(S_TABFAIL), 1500); return; }
+    tabs[ntab++] = b;
+    tab_show(ntab - 1);
+}
+
+static void tab_close(int i)
+{
+    struct tab *b = tabs[i];
+    int was = i == ctab;
+    if (b == tw) tw = NULL;
+    if (b->pid > 0) kill(b->pid, SIGHUP);
+    tab_free(b);
+    memmove(tabs + i, tabs + i + 1, (ntab - i - 1) * sizeof *tabs);
+    tabs[--ntab] = NULL;
+    if (!ntab) { quit = 1; return; }
+    if (i < ctab) ctab--;
+    if (ctab >= ntab) ctab = ntab - 1;
+    if (was) tab_show(ctab);
+    else need = 1;
 }
 
 static int cli_copy(void)
@@ -1251,24 +1369,35 @@ int main(int argc, char **argv)
     sigaction(SIGHUP, &sa, NULL);
     signal(SIGPIPE, SIG_IGN);
 
-    term_init(&T, 1, 1);
-    T.reply = reply_cb;
-    T.setclip = clip_cb;
-    T.openurl = open_cb;
+    if (!(tabs[0] = tab_alloc())) return 1;
+    ntab = 1;
     apply_font(fi, 0);
-    spawn(cmd);
+    if (spawn(tabs[0], cmd, NULL) < 0) { perror("forkpty"); return 1; }
     input_init(getenv("ZEROTERM_INPUT"));
 
     long last_render = 0;
     while (!quit) {
-        struct pollfd p[32];
-        int ifd[8], hfd[12], ni, nh, n = 0;
+        struct pollfd p[MAXTAB + 24];
+        struct tab *pt[MAXTAB];
+        int ifd[8], hfd[12], ni, nh, n = 0, np = ntab;
         short hev[12];
         long now = now_ms();
 
-        p[n].fd = master;
-        p[n].events = (mode == MODE_SELECT || mode == MODE_LINK ? 0 : POLLIN) | (wlen ? POLLOUT : 0);
-        n++;
+        for (int i = 0; i < 16; i++) {      /* shells that exited */
+            if (!dead[i]) continue;
+            for (int j = 0; j < ntab; j++) if (tabs[j]->pid == dead[i]) { tabs[j]->pid = 0; tab_close(j); break; }
+            dead[i] = 0;
+        }
+        if (quit) break;
+        np = ntab;
+        for (int i = 0; i < np; i++) {
+            /* the screen being picked from must not change under the cursor */
+            int hold = i == ctab && (mode == MODE_SELECT || mode == MODE_LINK);
+            pt[i] = tabs[i];
+            p[n].fd = tabs[i]->fd;
+            p[n].events = (hold ? 0 : POLLIN) | (tabs[i]->wlen ? POLLOUT : 0);
+            n++;
+        }
         ni = browser ? 0 : input_fds(ifd, 8);  /* the browser owns the keyboard */
         for (int i = 0; i < ni; i++) { p[n].fd = ifd[i]; p[n].events = POLLIN; n++; }
         if (http_running() && now - http_last_ms > HTTP_IDLE_MS) { http_stop(); invalidate(); }
@@ -1284,25 +1413,37 @@ int main(int argc, char **argv)
         if (poll(p, n, to) < 0 && errno != EINTR) break;
         if (quit) break;
 
-        if (p[0].revents & POLLOUT) pty_flush();
-        if (p[0].revents & POLLIN) {
-            char buf[4096];
-            for (int i = 0; i < 8; i++) {
-                ssize_t k = read(master, buf, sizeof buf);
-                if (k > 0) { term_write(&T, buf, k); need = 1; }
-                else { if (k == 0 || (errno != EAGAIN && errno != EINTR)) quit = 1; break; }
-            }
-        } else if (p[0].revents & (POLLHUP | POLLERR)) quit = 1;
+        /* pty output; a tab whose pty is gone gets closed */
+        for (int i = 0; i < np; i++) {
+            struct tab *b = pt[i];
+            int gone = 0;
+            if (p[i].revents & POLLOUT) pty_flush(b);
+            if (p[i].revents & POLLIN) {
+                char buf[4096];
+                tw = b;
+                for (int r8 = 0; r8 < 8 && tw; r8++) {
+                    ssize_t k = read(b->fd, buf, sizeof buf);
+                    if (k > 0) { term_write(&b->t, buf, k); if (b == tabs[ctab]) need = 1; }
+                    else { if (k == 0 || (errno != EAGAIN && errno != EINTR)) gone = 1; break; }
+                }
+                if (!tw) continue;      /* closed while parsing */
+                tw = NULL;
+            } else if (p[i].revents & (POLLHUP | POLLERR)) gone = 1;
+            if (gone)
+                for (int j = 0; j < ntab; j++) if (tabs[j] == b) { tab_close(j); break; }
+            if (quit) break;
+        }
+        if (quit) break;
 
         struct keyev ev[32];
         for (int i = 0; i < ni; i++) {
-            if (!(p[1 + i].revents & (POLLIN | POLLHUP | POLLERR))) continue;
+            if (!(p[np + i].revents & (POLLIN | POLLHUP | POLLERR))) continue;
             int k = input_read(ifd[i], ev, 32);
             for (int j = 0; j < k && !quit; j++) on_key(ev[j]);
         }
         if (!browser && input_repeat(ev)) on_key(ev[0]);
         for (int i = 0; i < nh; i++)
-            if (p[1 + ni + i].revents) http_handle(hfd[i], p[1 + ni + i].revents);
+            if (p[np + ni + i].revents) http_handle(hfd[i], p[np + ni + i].revents);
 
         if (browser_done) {
             int st = browser_st;
@@ -1314,7 +1455,7 @@ int main(int argc, char **argv)
         }
         now = now_ms();
         if (toast_until && now >= toast_until) { toast_until = 0; invalidate(); }
-        int badge = input_sticky() | http_running() << 8;
+        int badge = input_sticky() | http_running() << 8 | ntab << 12 | ctab << 16;
         if (badge != last_badge) { last_badge = badge; invalidate(); }
         if (need && !browser && mode != MODE_MENU && mode != MODE_QR && now - last_render >= FRAME_MS) {
             render();
@@ -1322,7 +1463,7 @@ int main(int argc, char **argv)
         }
     }
     http_stop();
-    if (child > 0) kill(child, SIGHUP);
+    for (int i = 0; i < ntab; i++) if (tabs[i]->pid > 0) kill(tabs[i]->pid, SIGHUP);
     if (browser) kill(browser, SIGTERM);
     fb_fill(0, 0, fb_w, fb_h, 0);
     return 0;

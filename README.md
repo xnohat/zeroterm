@@ -125,6 +125,8 @@ All zeroterm shortcuts use **Alt**, so Ctrl+C, Ctrl+V, etc. still go to the prog
 | **Alt+U** | Scroll mode (single keys, see [Scrollback](#scrollback)) |
 | **Alt+F** | Search the scrollback (keyword or regex) |
 | **Alt+O** | Pick a link on screen and open it in ZeroBrowser (see [Links](#links)) |
+| **Alt+T** | New tab: another shell, started in the current directory (up to 8) |
+| **Alt+N** / **Alt+P** | Next / previous tab (the top-right pill shows `2/3`; `exit` closes a tab) |
 | Fn+L / Fn+M | Scroll back / forward a page (outside vim, htop…) |
 | Shift + Fn+L / Fn+M | Scroll a page even inside vim, less… |
 | Alt or Shift + Fn+F / Fn+X | Scroll one line |
@@ -140,7 +142,7 @@ All zeroterm shortcuts use **Alt**, so Ctrl+C, Ctrl+V, etc. still go to the prog
 
 ### Alt shortcuts taken from bash
 
-zeroterm keeps Alt+Q, S, U, F, V, 1, 2 for itself, so bash (readline) never sees them. Two of them are useful in bash:
+zeroterm keeps Alt+Q, S, U, F, O, V, T, N, P, 1, 2 for itself, so bash (readline) never sees them. Two of them are useful in bash:
 
 - **Alt+F** (`forward-word`) moves the cursor to the end of the next word of the command you are typing. With the cursor at the start of `git commit -m "fix scroll"`, each press goes `git|` → `git commit|` → `git commit -m|` → `"fix|` …. Letters and digits form a word; spaces, `-`, `"`, `/` and `.` break it.
 - **Alt+U** (`upcase-word`) turns the rest of the current word upper-case (`hello` → `HELLO`).

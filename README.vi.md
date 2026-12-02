@@ -125,6 +125,8 @@ Phím tắt của zeroterm đều dùng **Alt**, nên Ctrl+C, Ctrl+V… vẫn đ
 | **Alt+U** | Chế độ cuộn (phím đơn, xem [Cuộn lại màn hình](#cuộn-lại-màn-hình)) |
 | **Alt+F** | Tìm trong lịch sử cuộn (từ khóa hoặc regex) |
 | **Alt+O** | Chọn link trên màn hình và mở bằng ZeroBrowser (xem [Link](#link)) |
+| **Alt+T** | Tab mới: thêm một shell, mở ở thư mục hiện tại (tối đa 8) |
+| **Alt+N** / **Alt+P** | Tab sau / tab trước (góc trên phải hiện `2/3`; gõ `exit` để đóng tab) |
 | Fn+L / Fn+M | Cuộn lại / cuộn tới một trang (ngoài vim, htop…) |
 | Shift + Fn+L / Fn+M | Cuộn trang kể cả khi đang trong vim, less… |
 | Alt hoặc Shift + Fn+F / Fn+X | Cuộn từng dòng |
@@ -140,7 +142,7 @@ Phím tắt của zeroterm đều dùng **Alt**, nên Ctrl+C, Ctrl+V… vẫn đ
 
 ### Các phím Alt bị lấy khỏi bash
 
-zeroterm giữ Alt+Q, S, U, F, V, 1, 2 cho mình, nên bash (readline) không nhận được các phím này. Có hai phím hay dùng trong bash:
+zeroterm giữ Alt+Q, S, U, F, O, V, T, N, P, 1, 2 cho mình, nên bash (readline) không nhận được các phím này. Có hai phím hay dùng trong bash:
 
 - **Alt+F** (`forward-word`): đưa con trỏ tới cuối từ kế tiếp của lệnh đang gõ. Con trỏ ở đầu `git commit -m "sua loi"`, mỗi lần bấm nhảy `git|` → `git commit|` → `git commit -m|` → `"sua|` …. Chữ và số là một từ; dấu cách, `-`, `"`, `/`, `.` là chỗ ngắt.
 - **Alt+U** (`upcase-word`): viết hoa phần còn lại của từ (`hello` → `HELLO`).
