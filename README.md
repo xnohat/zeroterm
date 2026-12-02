@@ -126,7 +126,7 @@ All zeroterm shortcuts use **Alt**, so Ctrl+C, Ctrl+V, etc. still go to the prog
 | **Alt+F** | Search the scrollback (keyword or regex) |
 | **Alt+O** | Pick a link on screen and open it in ZeroBrowser (see [Links](#links)) |
 | **Alt+T** | New tab: another shell, started in the current directory (up to 8) |
-| **Alt+N** / **Alt+P** | Next / previous tab (the top-right pill shows `2/3`; `exit` closes a tab) |
+| **Alt+N** / **Alt+P** | Next / previous tab (the top-right pill shows `2/3`; `exit` closes a tab). Each tab keeps its own text size |
 | Fn+L / Fn+M | Scroll back / forward a page (outside vim, htop…) |
 | Shift + Fn+L / Fn+M | Scroll a page even inside vim, less… |
 | Alt or Shift + Fn+F / Fn+X | Scroll one line |
@@ -135,8 +135,11 @@ All zeroterm shortcuts use **Alt**, so Ctrl+C, Ctrl+V, etc. still go to the prog
 
 | Key | Action |
 |---|---|
-| Q / S / U / F / O / V / 1 / 2 | Same as the Alt shortcuts above |
+| Q / S / U / F / O / V / T / 1 / 2 | Same as the Alt shortcuts above |
 | L | Change UI language |
+| Arrows / Tab | Pick a tab in the tab list (bottom of the menu: number, running program, `*` = current) |
+| Enter | Go to the picked tab |
+| W | Close the picked tab |
 | X | Quit zeroterm |
 | Esc or any other key | Close the menu |
 

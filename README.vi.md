@@ -126,7 +126,7 @@ Phím tắt của zeroterm đều dùng **Alt**, nên Ctrl+C, Ctrl+V… vẫn đ
 | **Alt+F** | Tìm trong lịch sử cuộn (từ khóa hoặc regex) |
 | **Alt+O** | Chọn link trên màn hình và mở bằng ZeroBrowser (xem [Link](#link)) |
 | **Alt+T** | Tab mới: thêm một shell, mở ở thư mục hiện tại (tối đa 8) |
-| **Alt+N** / **Alt+P** | Tab sau / tab trước (góc trên phải hiện `2/3`; gõ `exit` để đóng tab) |
+| **Alt+N** / **Alt+P** | Tab sau / tab trước (góc trên phải hiện `2/3`; gõ `exit` để đóng tab). Mỗi tab giữ cỡ chữ riêng |
 | Fn+L / Fn+M | Cuộn lại / cuộn tới một trang (ngoài vim, htop…) |
 | Shift + Fn+L / Fn+M | Cuộn trang kể cả khi đang trong vim, less… |
 | Alt hoặc Shift + Fn+F / Fn+X | Cuộn từng dòng |
@@ -135,8 +135,11 @@ Phím tắt của zeroterm đều dùng **Alt**, nên Ctrl+C, Ctrl+V… vẫn đ
 
 | Phím | Tác dụng |
 |---|---|
-| Q / S / U / F / O / V / 1 / 2 | Giống các phím tắt Alt ở trên |
+| Q / S / U / F / O / V / T / 1 / 2 | Giống các phím tắt Alt ở trên |
 | L | Đổi ngôn ngữ giao diện |
+| Mũi tên / Tab | Chọn tab trong danh sách tab (cuối menu: số, chương trình đang chạy, `*` = tab hiện tại) |
+| Enter | Chuyển sang tab đã chọn |
+| W | Đóng tab đã chọn |
 | X | Thoát zeroterm |
 | Esc hoặc phím khác | Đóng bảng trợ giúp |
 

@@ -18,7 +18,7 @@
 #include <unistd.h>
 #include "zt.h"
 
-#define VERSION "0.1.7"
+#define VERSION "0.1.8"
 #define HTTP_IDLE_MS (10 * 60 * 1000)
 #define FRAME_MS 16
 
@@ -30,6 +30,7 @@ struct tab {
     struct term t;
     int fd;                 /* pty master */
     pid_t pid;
+    int fi;                 /* font index: each tab keeps its own text size */
     char *wq; int wlen, wcap;   /* bytes waiting to be written to the pty */
 };
 static struct tab *tabs[MAXTAB];
@@ -87,62 +88,57 @@ static const char *const str[NLANG][S_NSTR] = {
 };
 #define TR(i) str[lang][i]
 
-static const char *const menu_txt[NLANG][12] = {
+static const char *const menu_txt[NLANG][11] = {
     { "zeroterm " VERSION "  [English]",
-      "Alt+Q  QR / web clipboard",
+      "Alt+Q  QR / web clipboard   Alt+O  Open a link",
       "Alt+S  Select & copy   Alt+V  Paste",
       "Alt+T  New tab   Alt+N/P  Next/prev tab",
       "Alt+1  Smaller text      Alt+2  Bigger text",
       "Fn+L/M  Page up/down   Alt+Fn+F/X  Line",
       "Alt+U  Scroll   Alt+F  Search (/ ? < >)",
-      "Alt+O  Open a link in ZeroBrowser",
       "Tap Ctrl/Alt/Shift = applies to next key",
-      "Here: Q S U F O V 1 2 · L language · X quit",
-      "Esc closes this help (Fn+H)", NULL },
+      "Here: Q S U F O V T 1 2 · L language · X quit",
+      "Tabs: arrows pick · Enter open · W close", NULL },
     { "zeroterm " VERSION "  [Tiếng Việt]",
-      "Alt+Q  QR / web clipboard",
+      "Alt+Q  QR / web clipboard   Alt+O  Mở link",
       "Alt+S  Chọn & copy   Alt+V  Dán",
       "Alt+T  Tab mới   Alt+N/P  Tab sau/trước",
       "Alt+1  Chữ nhỏ hơn       Alt+2  Chữ to hơn",
       "Fn+L/M  Cuộn trang   Alt+Fn+F/X  Từng dòng",
       "Alt+U  Cuộn   Alt+F  Tìm kiếm (/ ? < >)",
-      "Alt+O  Mở link bằng ZeroBrowser",
       "Chạm Ctrl/Alt/Shift = áp cho phím kế tiếp",
-      "Tại đây: Q S U F O V 1 2 · L ngôn ngữ · X thoát",
-      "Esc đóng bảng này (Fn+H)", NULL },
+      "Tại đây: Q S U F O V T 1 2 · L ngôn ngữ · X thoát",
+      "Tab: mũi tên chọn · Enter mở · W đóng", NULL },
     { "zeroterm " VERSION "  [中文]",
-      "Alt+Q  二维码 / 网页剪贴板",
+      "Alt+Q  二维码 / 网页剪贴板   Alt+O  打开链接",
       "Alt+S  选择并复制   Alt+V  粘贴",
       "Alt+T  新标签页   Alt+N/P  下一个/上一个",
       "Alt+1  缩小字体    Alt+2  放大字体",
       "Fn+L/M  翻页   Alt+Fn+F/X  逐行",
       "Alt+U  滚动   Alt+F  搜索 (/ ? < >)",
-      "Alt+O  用 ZeroBrowser 打开链接",
       "单击 Ctrl/Alt/Shift = 作用于下一个键",
-      "此处: Q S U F O V 1 2 · L 语言 · X 退出",
-      "Esc 关闭帮助 (Fn+H)", NULL },
+      "此处: Q S U F O V T 1 2 · L 语言 · X 退出",
+      "标签页: 方向键选择 · Enter 打开 · W 关闭", NULL },
     { "zeroterm " VERSION "  [日本語]",
-      "Alt+Q  QR / Web クリップボード",
+      "Alt+Q  QR / Web クリップボード  Alt+O  リンク",
       "Alt+S  選択してコピー   Alt+V  貼り付け",
       "Alt+T  新しいタブ   Alt+N/P  次/前のタブ",
       "Alt+1  文字を小さく  Alt+2  文字を大きく",
       "Fn+L/M  ページ   Alt+Fn+F/X  1 行",
       "Alt+U  スクロール   Alt+F  検索 (/ ? < >)",
-      "Alt+O  ZeroBrowser でリンクを開く",
       "Ctrl/Alt/Shift を単押し = 次のキーに適用",
-      "ここで: Q S U F O V 1 2 · L 言語 · X 終了",
-      "Esc でヘルプを閉じる (Fn+H)", NULL },
+      "ここで: Q S U F O V T 1 2 · L 言語 · X 終了",
+      "タブ: 矢印で選択 · Enter 開く · W 閉じる", NULL },
     { "zeroterm " VERSION "  [한국어]",
-      "Alt+Q  QR / 웹 클립보드",
+      "Alt+Q  QR / 웹 클립보드   Alt+O  링크 열기",
       "Alt+S  선택 및 복사   Alt+V  붙여넣기",
       "Alt+T  새 탭   Alt+N/P  다음/이전 탭",
       "Alt+1  글자 작게    Alt+2  글자 크게",
       "Fn+L/M  페이지   Alt+Fn+F/X  한 줄",
       "Alt+U  스크롤   Alt+F  검색 (/ ? < >)",
-      "Alt+O  ZeroBrowser로 링크 열기",
       "Ctrl/Alt/Shift 한 번 누름 = 다음 키에 적용",
-      "여기서: Q S U F O V 1 2 · L 언어 · X 종료",
-      "Esc 도움말 닫기 (Fn+H)", NULL },
+      "여기서: Q S U F O V T 1 2 · L 언어 · X 종료",
+      "탭: 화살표 선택 · Enter 열기 · W 닫기", NULL },
 };
 
 long now_ms(void)
@@ -502,10 +498,9 @@ static void apply_font(int idx, int announce)
     ox = (fb_w - cols * F->w) / 2;
     oy = (fb_h - rows * F->h) / 2;
     ws.ws_col = cols; ws.ws_row = rows; ws.ws_xpixel = fb_w; ws.ws_ypixel = fb_h;
-    for (int i = 0; i < ntab; i++) {
-        term_resize(&tabs[i]->t, cols, rows);
-        if (tabs[i]->fd >= 0) ioctl(tabs[i]->fd, TIOCSWINSZ, &ws);
-    }
+    tabs[ctab]->fi = fi;
+    term_resize(&T, cols, rows);
+    if (tabs[ctab]->fd >= 0) ioctl(tabs[ctab]->fd, TIOCSWINSZ, &ws);
     fb_fill(0, 0, fb_w, fb_h, 0);
     invalidate();
     if (announce) {
@@ -671,17 +666,66 @@ static void render(void)
     need = 0;
 }
 
+static int menu_sel;    /* tab picked in the menu's tab list */
+
+/* what tab i is running: the foreground program on its pty, e.g. "bash", "vim" */
+static void tab_name(int i, char *out, int n)
+{
+    char p[40];
+    pid_t g = tcgetpgrp(tabs[i]->fd);
+    FILE *f;
+    out[0] = 0;
+    snprintf(p, sizeof p, "/proc/%d/comm", (int)(g > 0 ? g : tabs[i]->pid));
+    if ((f = fopen(p, "r"))) {
+        if (fgets(out, n, f)) out[strcspn(out, "\n")] = 0;
+        fclose(f);
+    }
+    if (!out[0]) snprintf(out, n, "sh");
+}
+
+/* the tab list as pills, wrapped over rows; returns the number of rows */
+static int menu_tabs(int x0, int y, int draw)
+{
+    const int lh = UI->h + 1, right = fb_w - 10;
+    int x = x0, rows = 1;
+    for (int i = 0; i < ntab; i++) {
+        char name[20], label[32];
+        tab_name(i, name, sizeof name);
+        snprintf(label, sizeof label, "%d %.8s%s", i + 1, name, i == ctab ? "*" : "");
+        int w = text_cells(label) * UI->w + 6;
+        if (x + w > right && x > x0) { x = x0; y += lh; rows++; }
+        if (draw) {
+            uint16_t bg = i == menu_sel ? rgb565(30, 150, 80) : rgb565(50, 60, 80);
+            fb_fill(x, y, w, UI->h, bg);
+            fb_text(UI, x + 3, y, label, 0xFFFF, bg);
+        }
+        x += w + 4;
+    }
+    return rows;
+}
+
 static void draw_menu(void)
 {
     const uint16_t bg = rgb565(20, 26, 36), hi = rgb565(120, 180, 255);
+    const int lh = UI->h + 1;
     int n = 0;
     while (menu_txt[lang][n]) n++;
-    int h = n * (UI->h + 2) + 10, y = (fb_h - h) / 2;
+    int h = (n + menu_tabs(10, 0, 0)) * lh + 8, y = (fb_h - h) / 2;
+    if (y < 0) y = 0;
     fb_fill(4, y, fb_w - 8, h, bg);
     fb_fill(4, y, fb_w - 8, 1, hi);
     fb_fill(4, y + h - 1, fb_w - 8, 1, hi);
     for (int i = 0; i < n; i++)
-        fb_text(UI, 10, y + 5 + i * (UI->h + 2), menu_txt[lang][i], i == 0 ? hi : 0xFFFF, bg);
+        fb_text(UI, 10, y + 4 + i * lh, menu_txt[lang][i], i == 0 || i == n - 1 ? hi : 0xFFFF, bg);
+    menu_tabs(10, y + 4 + n * lh, 1);
+}
+
+static void menu_redraw(void)
+{
+    fb_fill(0, 0, fb_w, fb_h, 0);
+    invalidate();
+    render();
+    draw_menu();
 }
 
 static void draw_qr(void)
@@ -728,7 +772,7 @@ static void set_mode(int m)
 {
     mode = m;
     if (m != MODE_SCROLL) prompt = 0;
-    if (m == MODE_MENU) draw_menu();
+    if (m == MODE_MENU) { menu_sel = ctab; draw_menu(); }
     else if (m == MODE_QR) draw_qr();
     else { if (m == MODE_TERM) fb_fill(0, 0, fb_w, fb_h, 0); invalidate(); }
 }
@@ -946,6 +990,8 @@ static void scroll_start(void);
 static void search_open(int dir);
 static void tab_new(void);
 static void tab_switch(int i);
+static void tab_show(int i);
+static void tab_close(int i);
 
 /* returns 1 when the key was an application shortcut */
 static int shortcut(int c)
@@ -1137,7 +1183,15 @@ static void on_key(struct keyev k)
     }
     if (mode == MODE_MENU) {
         if (lower == 'x') { quit = 1; return; }
-        if (lower == 'l') { lang = (lang + 1) % NLANG; cfg_save(); fb_fill(0, 0, fb_w, fb_h, 0); invalidate(); render(); draw_menu(); return; }
+        if (lower == 'l') { lang = (lang + 1) % NLANG; cfg_save(); menu_redraw(); return; }
+        if (c == K_LEFT || c == K_UP || c == K_RIGHT || c == K_DOWN || c == '\t') {
+            menu_sel += c == K_LEFT || c == K_UP || (k.mods & M_SHIFT) ? -1 : 1;
+            menu_sel = (menu_sel + ntab) % ntab;
+            draw_menu();
+            return;
+        }
+        if (c == '\r') { tab_show(menu_sel); return; }
+        if (lower == 'w') { tab_close(menu_sel); return; }     /* closing the pty hangs up what runs in it */
         if (!shortcut(lower)) set_mode(MODE_TERM);
         return;
     }
@@ -1227,6 +1281,7 @@ static void tab_toast(void)
 static void tab_show(int i)
 {
     ctab = i;
+    apply_font(tabs[i]->fi, 0);
     T.view = 0;
     prompt = 0; sqlen = 0;
     search_compile();
@@ -1247,6 +1302,7 @@ static struct tab *tab_alloc(void)
     term_init(&b->t, ntab ? T.cols : 1, ntab ? T.rows : 1);
     if (!b->t.sb) { free(b); return NULL; }
     b->fd = -1;
+    b->fi = fi;
     b->t.reply = reply_cb;
     b->t.setclip = clip_cb;
     b->t.openurl = open_cb;
@@ -1295,7 +1351,11 @@ static void tab_close(int i)
     if (!ntab) { quit = 1; return; }
     if (i < ctab) ctab--;
     if (ctab >= ntab) ctab = ntab - 1;
-    if (was) tab_show(ctab);
+    if (mode == MODE_MENU) {    /* closed from the tab list: stay in the menu */
+        if (was) apply_font(tabs[ctab]->fi, 0);
+        if (menu_sel >= ntab) menu_sel = ntab - 1;
+        menu_redraw();
+    } else if (was) tab_show(ctab);
     else need = 1;
 }
 
