@@ -27,12 +27,13 @@ Terminal siêu nhẹ cho **M5Stack CardputerZero** (màn hình 320×170, bàn ph
 10. [Web clipboard qua mã QR](#web-clipboard-qua-mã-qr)
 11. [Clipboard từ dòng lệnh: ztcopy và ztpaste](#clipboard-từ-dòng-lệnh-ztcopy-và-ztpaste)
 12. [Ngôn ngữ](#ngôn-ngữ)
-13. [File cấu hình](#file-cấu-hình)
-14. [Build từ mã nguồn](#build-từ-mã-nguồn)
-15. [Cấu trúc mã nguồn](#cấu-trúc-mã-nguồn)
-16. [Xử lý sự cố](#xử-lý-sự-cố)
-17. [Bảo mật](#bảo-mật)
-18. [Tài liệu tham khảo](#tài-liệu-tham-khảo)
+13. [Gõ tiếng Việt (Telex / VNI)](#gõ-tiếng-việt-telex--vni)
+14. [File cấu hình](#file-cấu-hình)
+15. [Build từ mã nguồn](#build-từ-mã-nguồn)
+16. [Cấu trúc mã nguồn](#cấu-trúc-mã-nguồn)
+17. [Xử lý sự cố](#xử-lý-sự-cố)
+18. [Bảo mật](#bảo-mật)
+19. [Tài liệu tham khảo](#tài-liệu-tham-khảo)
 
 ---
 
@@ -126,6 +127,8 @@ Phím tắt của zeroterm đều dùng **Alt**, nên Ctrl+C, Ctrl+V… vẫn đ
 | **Alt+F** | Tìm trong lịch sử cuộn (từ khóa hoặc regex) |
 | **Alt+O** | Chọn link trên màn hình và mở bằng ZeroBrowser (xem [Link](#link)) |
 | **Alt+T** | Tab mới: thêm một shell, mở ở thư mục hiện tại (tối đa 8) |
+| **Alt+Z** | Bật / tắt gõ tiếng Việt (góc trên phải hiện `VN` hoặc `VNI`) |
+| **Alt+K** | Đổi Telex ↔ VNI (đồng thời bật gõ tiếng Việt) |
 | **Alt+N** / **Alt+P** | Tab sau / tab trước (góc trên phải hiện `2/3`; gõ `exit` để đóng tab). Mỗi tab giữ cỡ chữ riêng |
 | Fn+L / Fn+M | Cuộn lại / cuộn tới một trang (ngoài vim, htop…) |
 | Shift + Fn+L / Fn+M | Cuộn trang kể cả khi đang trong vim, less… |
@@ -145,7 +148,7 @@ Phím tắt của zeroterm đều dùng **Alt**, nên Ctrl+C, Ctrl+V… vẫn đ
 
 ### Các phím Alt bị lấy khỏi bash
 
-zeroterm giữ Alt+Q, S, U, F, O, V, T, N, P, 1, 2 cho mình, nên bash (readline) không nhận được các phím này. Có hai phím hay dùng trong bash:
+zeroterm giữ Alt+Q, S, U, F, O, V, T, N, P, Z, K, 1, 2 cho mình, nên bash (readline) không nhận được các phím này. Có hai phím hay dùng trong bash:
 
 - **Alt+F** (`forward-word`): đưa con trỏ tới cuối từ kế tiếp của lệnh đang gõ. Con trỏ ở đầu `git commit -m "sua loi"`, mỗi lần bấm nhảy `git|` → `git commit|` → `git commit -m|` → `"sua|` …. Chữ và số là một từ; dấu cách, `-`, `"`, `/`, `.` là chỗ ngắt.
 - **Alt+U** (`upcase-word`): viết hoa phần còn lại của từ (`hello` → `HELLO`).
@@ -261,6 +264,8 @@ ZeroBrowser chiếm màn hình và bàn phím; thoát nó (Q) là quay lại ter
 
 Chương trình cũng mở link được: zeroterm đặt `BROWSER=ztopen`, nên `xdg-open URL` (và các tool theo `$BROWSER`, ví dụ `claude /login`) sẽ nhờ zeroterm mở. Thanh link hiện ra trước, bấm Enter để mở, Esc để từ chối. Lệnh `ztopen URL` làm việc này bằng tay.
 
+`ztopen` cũng nhận file trên máy, ví dụ `ztopen anh.png` hay `ztopen baocao.pdf`: file được mở dạng `file://` trong zerobrowser (cũng hỏi xác nhận trước). Dùng để xem hình, vì terminal chữ không vẽ được hình (Claude Code ở terminal nào cũng chỉ hiện `[Image #1]`).
+
 ---
 
 ## Web clipboard qua mã QR
@@ -317,6 +322,22 @@ Bấm **Fn+H** rồi **L** để chuyển vòng giữa **English → Tiếng Vi�
 
 ---
 
+## Gõ tiếng Việt (Telex / VNI)
+
+zeroterm có sẵn bộ gõ tiếng Việt, nên mọi thứ chạy trong terminal (bash, nano, vim, Claude Code…) đều gõ được tiếng Việt, không cần cài gì thêm. CardputerZero không có X11/Wayland nên không dùng được ibus/fcitx.
+
+- **Alt+Z** bật / tắt, **Alt+K** đổi giữa Telex và VNI. Lựa chọn được lưu lại.
+- **Telex:** `aa` â, `aw` ă, `ee` ê, `oo` ô, `ow` ơ, `uw` / `w` ư, `uow` ươ, `dd` đ; dấu `s` sắc, `f` huyền, `r` hỏi, `x` ngã, `j` nặng, `z` xoá dấu. Ví dụ: `Vieejt Nam`, `dduowcj`, `nguwowif`.
+- **VNI:** `6` mũ (â ê ô), `7` móc (ơ ư, `uo7` ươ), `8` trăng (ă), `9` đ; dấu `1` sắc, `2` huyền, `3` hỏi, `4` ngã, `5` nặng, `0` xoá dấu. Ví dụ: `Vie65t Nam`, `d9u7o7c5`.
+- Gõ dấu cuối từ cũng được (`tieengs`, `hoaf` → hòa, gõ tiếp `n` → hoàn: dấu tự nhảy chỗ). Dấu đặt theo kiểu cũ (hòa, khỏe, thủy).
+- Bấm dấu hai lần ra chính phím đó: `ass` → as, `aaa` → aa, `a11` → a1.
+- Chỉ những từ có thể là âm tiết tiếng Việt mới bị đổi, nên đa số lệnh (`ls`, `git`, `make`, `cd ~/src`) vẫn nguyên. Từ như `test` vẫn thành `tét`: gõ lệnh, code hoặc dùng vim normal mode thì Alt+Z tắt đi.
+- Bộ gõ sửa chữ bằng cách gửi Backspace (DEL) rồi gõ chữ mới, giống chế độ backspace của Unikey, nên chạy được với mọi chương trình coi DEL là "xoá một ký tự".
+
+Engine (`src/vnime.c`) là một file độc lập, không phụ thuộc gì; app khác dùng lại được.
+
+---
+
 ## File cấu hình
 
 | File | Nội dung |
@@ -330,6 +351,8 @@ Ví dụ `~/.config/zeroterm/config`:
 font=6x12      # 5x9, 6x12, 8x14, 8x16, 10x20, 12x24, 16x32
 lang=vi        # en, vi, zh, ja, ko
 port=8080      # cổng web clipboard (1024-65535)
+ime=telex      # telex hoặc vni
+vn=1           # bật (1) / tắt (0) gõ tiếng Việt
 ```
 
 Xoá toàn bộ lịch sử clipboard: `rm -rf ~/.local/share/zeroterm/clip`.
@@ -363,6 +386,7 @@ Font đã được sinh sẵn và commit trong repo (`src/fonts.c`, `data/wide-*
 ```bash
 python3 tools/mkfont.py src/fonts.c   # cần python3-pil và console-setup fonts
 python3 tools/mkwide.py data          # cần fonts-noto-cjk, mất vài phút trên CM0
+python3 tools/mkemoji.py NotoEmoji.ttf data   # rồi gộp emoji trắng đen (Noto Emoji, OFL)
 ```
 
 ### Test không cần màn hình
@@ -389,13 +413,14 @@ t.close()
 | `src/main.c` | vòng lặp `poll()`, vẽ màn hình, phím tắt, chế độ chọn, menu, màn QR, pty |
 | `src/term.c` | bộ giả lập VT100/xterm: màu 256/truecolor, scroll region, alternate screen, bracketed paste, OSC 52, ký tự rộng |
 | `src/fb.c` | vẽ lên framebuffer RGB565, tra glyph, font CJK mmap |
+| `src/vnime.c` | bộ gõ tiếng Việt (Telex / VNI), độc lập |
 | `src/input.c` | đọc evdev, bảng ký hiệu Sym của bàn phím tca8418, Ctrl/Alt/Shift dính, auto-repeat |
 | `src/clip.c` | lưu clipboard dạng file, dùng chung giữa terminal, web và `ztcopy`/`ztpaste` |
 | `src/http.c` | HTTP server một luồng, không chặn, chạy trong vòng lặp chính |
 | `src/qr.c` | tạo mã QR qua `libqrencode` (dlopen) |
 | `src/page.html` | trang web clipboard, được nhúng vào file chạy lúc build |
 | `src/fonts.c` | font bitmap (sinh bởi `tools/mkfont.py`) |
-| `data/wide-*.bin` | font CJK (sinh bởi `tools/mkwide.py`) |
+| `data/wide-*.bin` | font CJK (sinh bởi `tools/mkwide.py`) và emoji trắng đen (`tools/mkemoji.py`, từ Noto Emoji) |
 | `assets/` | icon và file `.desktop` cho launcher |
 
 Thiết kế cho máy yếu:

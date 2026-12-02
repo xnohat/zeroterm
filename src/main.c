@@ -1,5 +1,6 @@
 /* zeroterm - main loop, rendering, key handling, overlays. */
 #define _GNU_SOURCE
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -17,8 +18,9 @@
 #include <time.h>
 #include <unistd.h>
 #include "zt.h"
+#include "vnime.h"
 
-#define VERSION "0.1.8"
+#define VERSION "0.1.9"
 #define HTTP_IDLE_MS (10 * 60 * 1000)
 #define FRAME_MS 16
 
@@ -39,6 +41,19 @@ static struct tab *tw;      /* tab whose output is being parsed (for replies) */
 #define T (tabs[ctab]->t)
 
 static int fi = 1, lang, cfg_port = 8080;
+static struct vnime ime = { .method = VN_TELEX };     /* Vietnamese input */
+static int ime_on;
+static int ext_ime;          /* vnimed state: 0 off, 1 Telex, 2 VNI */
+
+static void ext_ime_load(void)
+{
+    char b[16] = "";
+    FILE *f = fopen("/run/vnimed.state", "r");
+    ext_ime = 0;
+    if (!f) return;
+    if (fgets(b, sizeof b, f)) ext_ime = !strncmp(b, "telex", 5) ? 1 : !strncmp(b, "vni", 3) ? 2 : 0;
+    fclose(f);
+}
 static const struct font *F, *UI;
 static int ox, oy;
 static volatile sig_atomic_t quit;
@@ -53,42 +68,42 @@ static int sel_x, sel_y, anc_x, anc_y, marking;    /* y is relative to the live 
 static const char *const lang_code[NLANG] = { "en", "vi", "zh", "ja", "ko" };
 const char *zt_lang(void) { return lang_code[lang]; }
 
-enum { S_COPIED, S_EMPTY, S_SELECT, S_NONET, S_NOQR, S_WEBOFF, S_WEBFAIL, S_BRIGHT, S_SCROLL, S_NOTFOUND, S_WRAPPED, S_NOLINK, S_LINK, S_NOBROWSER, S_TAB, S_TABMAX, S_TABFAIL, S_NSTR };
+enum { S_COPIED, S_EMPTY, S_SELECT, S_NONET, S_NOQR, S_WEBOFF, S_WEBFAIL, S_BRIGHT, S_SCROLL, S_NOTFOUND, S_WRAPPED, S_NOLINK, S_LINK, S_NOBROWSER, S_TAB, S_TABMAX, S_TABFAIL, S_VNON, S_VNOFF, S_NSTR };
 static const char *const str[NLANG][S_NSTR] = {
     { "Copied %d chars", "Clipboard is empty", "SELECT: v mark, Enter copy", "No network",
       "QR library missing", "Web clipboard off", "Cannot start web server", "Brightness %d%%",
       "f x line  z c page  / find  < > match  q exit",
       "Pattern not found", "Search wrapped", "No links on screen",
       "LINK: Enter open  y copy  Tab next  q exit", "zerobrowser is not installed",
-      "Tab %d/%d", "At most %d tabs", "Cannot open a new tab" },
+      "Tab %d/%d", "At most %d tabs", "Cannot open a new tab", "Vietnamese: %s", "Vietnamese off" },
     { "Đã copy %d ký tự", "Clipboard trống", "CHỌN: v đánh dấu, Enter copy", "Không có mạng",
       "Thiếu thư viện QR", "Đã tắt web clipboard", "Không mở được web server", "Độ sáng %d%%",
       "f x dòng  z c trang  / tìm  < > kết quả  q thoát",
       "Không tìm thấy", "Đã tìm lại từ đầu", "Không có link trên màn hình",
       "LINK: Enter mở  y copy  Tab link khác  q thoát", "Chưa cài zerobrowser",
-      "Tab %d/%d", "Tối đa %d tab", "Không mở được tab mới" },
+      "Tab %d/%d", "Tối đa %d tab", "Không mở được tab mới", "Gõ tiếng Việt: %s", "Tắt gõ tiếng Việt" },
     { "已复制 %d 个字符", "剪贴板为空", "选择: v 标记, Enter 复制", "无网络",
       "缺少 QR 库", "网页剪贴板已关闭", "无法启动网页服务", "亮度 %d%%",
       "f x 行  z c 页  / 搜索  < > 结果  q 退出",
       "未找到", "已从另一端继续搜索", "屏幕上没有链接",
       "链接: Enter 打开  y 复制  Tab 下一个  q 退出", "未安装 zerobrowser",
-      "标签页 %d/%d", "最多 %d 个标签页", "无法打开新标签页" },
+      "标签页 %d/%d", "最多 %d 个标签页", "无法打开新标签页", "越南语输入: %s", "越南语输入已关闭" },
     { "%d 文字コピーしました", "クリップボードは空です", "選択: v マーク, Enter コピー", "ネットワークなし",
       "QR ライブラリなし", "Web クリップボード停止", "Web サーバー起動失敗", "明るさ %d%%",
       "f x 行  z c ページ  / 検索  < > 結果  q 終了",
       "見つかりません", "反対側から再検索しました", "画面にリンクがありません",
       "リンク: Enter 開く  y コピー  Tab 次  q 終了", "zerobrowser が未インストール",
-      "タブ %d/%d", "タブは最大 %d 個", "新しいタブを開けません" },
+      "タブ %d/%d", "タブは最大 %d 個", "新しいタブを開けません", "ベトナム語入力: %s", "ベトナム語入力オフ" },
     { "%d자 복사됨", "클립보드가 비어 있음", "선택: v 표시, Enter 복사", "네트워크 없음",
       "QR 라이브러리 없음", "웹 클립보드 꺼짐", "웹 서버 시작 실패", "밝기 %d%%",
       "f x 줄  z c 페이지  / 검색  < > 결과  q 종료",
       "찾을 수 없음", "반대쪽부터 다시 검색함", "화면에 링크 없음",
       "링크: Enter 열기  y 복사  Tab 다음  q 종료", "zerobrowser 미설치",
-      "탭 %d/%d", "탭은 최대 %d개", "새 탭을 열 수 없음" },
+      "탭 %d/%d", "탭은 최대 %d개", "새 탭을 열 수 없음", "베트남어 입력: %s", "베트남어 입력 끔" },
 };
 #define TR(i) str[lang][i]
 
-static const char *const menu_txt[NLANG][11] = {
+static const char *const menu_txt[NLANG][12] = {
     { "zeroterm " VERSION "  [English]",
       "Alt+Q  QR / web clipboard   Alt+O  Open a link",
       "Alt+S  Select & copy   Alt+V  Paste",
@@ -96,8 +111,9 @@ static const char *const menu_txt[NLANG][11] = {
       "Alt+1  Smaller text      Alt+2  Bigger text",
       "Fn+L/M  Page up/down   Alt+Fn+F/X  Line",
       "Alt+U  Scroll   Alt+F  Search (/ ? < >)",
+      "Alt+Z  Vietnamese on/off  Alt+K  Telex/VNI",
       "Tap Ctrl/Alt/Shift = applies to next key",
-      "Here: Q S U F O V T 1 2 · L language · X quit",
+      "Here: Q S U F O V T 1 2 Z K · L language · X quit",
       "Tabs: arrows pick · Enter open · W close", NULL },
     { "zeroterm " VERSION "  [Tiếng Việt]",
       "Alt+Q  QR / web clipboard   Alt+O  Mở link",
@@ -106,8 +122,9 @@ static const char *const menu_txt[NLANG][11] = {
       "Alt+1  Chữ nhỏ hơn       Alt+2  Chữ to hơn",
       "Fn+L/M  Cuộn trang   Alt+Fn+F/X  Từng dòng",
       "Alt+U  Cuộn   Alt+F  Tìm kiếm (/ ? < >)",
+      "Alt+Z  Bật/tắt tiếng Việt  Alt+K  Telex/VNI",
       "Chạm Ctrl/Alt/Shift = áp cho phím kế tiếp",
-      "Tại đây: Q S U F O V T 1 2 · L ngôn ngữ · X thoát",
+      "Tại đây: Q S U F O V T 1 2 Z K · L ngôn ngữ · X thoát",
       "Tab: mũi tên chọn · Enter mở · W đóng", NULL },
     { "zeroterm " VERSION "  [中文]",
       "Alt+Q  二维码 / 网页剪贴板   Alt+O  打开链接",
@@ -116,8 +133,9 @@ static const char *const menu_txt[NLANG][11] = {
       "Alt+1  缩小字体    Alt+2  放大字体",
       "Fn+L/M  翻页   Alt+Fn+F/X  逐行",
       "Alt+U  滚动   Alt+F  搜索 (/ ? < >)",
+      "Alt+Z  越南语输入开关   Alt+K  Telex/VNI",
       "单击 Ctrl/Alt/Shift = 作用于下一个键",
-      "此处: Q S U F O V T 1 2 · L 语言 · X 退出",
+      "此处: Q S U F O V T 1 2 Z K · L 语言 · X 退出",
       "标签页: 方向键选择 · Enter 打开 · W 关闭", NULL },
     { "zeroterm " VERSION "  [日本語]",
       "Alt+Q  QR / Web クリップボード  Alt+O  リンク",
@@ -126,8 +144,9 @@ static const char *const menu_txt[NLANG][11] = {
       "Alt+1  文字を小さく  Alt+2  文字を大きく",
       "Fn+L/M  ページ   Alt+Fn+F/X  1 行",
       "Alt+U  スクロール   Alt+F  検索 (/ ? < >)",
+      "Alt+Z  ベトナム語入力   Alt+K  Telex/VNI",
       "Ctrl/Alt/Shift を単押し = 次のキーに適用",
-      "ここで: Q S U F O V T 1 2 · L 言語 · X 終了",
+      "ここで: Q S U F O V T 1 2 Z K · L 言語 · X 終了",
       "タブ: 矢印で選択 · Enter 開く · W 閉じる", NULL },
     { "zeroterm " VERSION "  [한국어]",
       "Alt+Q  QR / 웹 클립보드   Alt+O  링크 열기",
@@ -136,8 +155,9 @@ static const char *const menu_txt[NLANG][11] = {
       "Alt+1  글자 작게    Alt+2  글자 크게",
       "Fn+L/M  페이지   Alt+Fn+F/X  한 줄",
       "Alt+U  스크롤   Alt+F  검색 (/ ? < >)",
+      "Alt+Z  베트남어 입력 켜기/끄기  Alt+K  Telex/VNI",
       "Ctrl/Alt/Shift 한 번 누름 = 다음 키에 적용",
-      "여기서: Q S U F O V T 1 2 · L 언어 · X 종료",
+      "여기서: Q S U F O V T 1 2 Z K · L 언어 · X 종료",
       "탭: 화살표 선택 · Enter 열기 · W 닫기", NULL },
 };
 
@@ -172,6 +192,8 @@ static void cfg_load(void)
         } else if (sscanf(line, "lang=%39s", v) == 1) {
             for (int i = 0; i < NLANG; i++) if (!strcmp(v, lang_code[i])) lang = i;
         }
+        else if (sscanf(line, "ime=%39s", v) == 1) ime.method = strcmp(v, "vni") ? VN_TELEX : VN_VNI;
+        else if (sscanf(line, "vn=%39s", v) == 1) ime_on = atoi(v) != 0;
         else if (sscanf(line, "port=%39s", v) == 1 && atoi(v) > 1023 && atoi(v) < 65536) cfg_port = atoi(v);
     }
     fclose(f);
@@ -183,7 +205,8 @@ static void cfg_save(void)
     cfg_path(p, sizeof p, 1);
     FILE *f = fopen(p, "w");
     if (!f) return;
-    fprintf(f, "font=%s\nlang=%s\nport=%d\n", zt_fonts[fi].name, lang_code[lang], cfg_port);
+    fprintf(f, "font=%s\nlang=%s\nport=%d\nime=%s\nvn=%d\n", zt_fonts[fi].name, lang_code[lang], cfg_port,
+            ime.method == VN_VNI ? "vni" : "telex", ime_on);
     fclose(f);
 }
 
@@ -212,13 +235,106 @@ static void tab_write(struct tab *b, const char *s, int n)
     pty_flush(b);
 }
 
-static void pty_write(const char *s, int n) { tab_write(tabs[ctab], s, n); }
+/* Keys held back so that erases (DEL) and control keys reach the app in their
+ * own read, apart from the letters around them: Claude Code drops the text of
+ * an input chunk that contains DEL, so an IME edit "DEL DEL ồi" would lose the
+ * new letters. A timer is not enough when the app lags, so a segment that has
+ * to stand alone (or follows one that does) is only written once the app has
+ * read everything before it: the slave side of the pty has no unread input. */
+#define HQ_GAP 8            /* ms between separated writes */
+#define HQ_WAIT 600         /* give up waiting for a reader that does not read */
+#define HQ_SEG 256
+static struct {
+    struct tab *tab;
+    char b[4096]; int len;
+    struct { int n, sep; } seg[HQ_SEG]; int nseg;
+    int last_sep;           /* the last write had to stand alone */
+    long last, since;       /* time of the last write; when waiting began */
+} hq;
+
+/* bytes written to the pty that the program has not read yet */
+static int pty_unread(struct tab *b)
+{
+    char name[64];
+    int n = 0;
+    if (ptsname_r(b->fd, name, sizeof name)) return 0;
+    int fd = open(name, O_RDONLY | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return 0;
+    if (ioctl(fd, FIONREAD, &n) < 0) n = 0;
+    close(fd);
+    return n;
+}
+
+static int hq_ready(int sep)
+{
+    long now = now_ms();
+    if (!sep && !hq.last_sep) return 1;
+    if (now - hq.last < HQ_GAP) return 0;
+    if (!pty_unread(hq.tab)) return 1;
+    if (!hq.since) hq.since = now;
+    return now - hq.since >= HQ_WAIT;
+}
+
+static void hq_send(const char *s, int n, int sep)
+{
+    tab_write(hq.tab, s, n);
+    hq.last = now_ms();
+    hq.last_sep = sep;
+    hq.since = 0;
+}
+
+static void hq_add(const char *s, int n, int sep)
+{
+    if (hq.len + n > (int)sizeof hq.b) n = sizeof hq.b - hq.len;
+    if (n <= 0) return;
+    if (hq.nseg && !sep && !hq.seg[hq.nseg - 1].sep) hq.seg[hq.nseg - 1].n += n;    /* plain text joins plain text */
+    else if (hq.nseg < HQ_SEG) { hq.seg[hq.nseg].n = n; hq.seg[hq.nseg].sep = sep; hq.nseg++; }
+    else hq.seg[hq.nseg - 1].n += n;
+    memcpy(hq.b + hq.len, s, n);
+    hq.len += n;
+}
+
+/* write queued segments whose turn has come (all of them when force) */
+static void hq_tick(int force)
+{
+    while (hq.nseg && (force || hq_ready(hq.seg[0].sep))) {
+        int n = hq.seg[0].n, sep = hq.seg[0].sep;
+        hq_send(hq.b, n, sep);
+        memmove(hq.b, hq.b + n, hq.len - n);
+        hq.len -= n;
+        memmove(hq.seg, hq.seg + 1, --hq.nseg * sizeof hq.seg[0]);
+    }
+}
+
+/* sep: the bytes must not share a read with what was written before or after */
+static void key_write(const char *s, int n, int sep)
+{
+    if (hq.tab != tabs[ctab]) { hq_tick(1); hq.tab = tabs[ctab]; hq.last_sep = 0; }
+    if (n > 512) { hq_tick(1); hq_send(s, n, 0); return; }      /* pastes go straight out */
+    if (!hq.nseg && hq_ready(sep)) { hq_send(s, n, sep); return; }
+    hq_add(s, n, sep);
+}
+
+static void pty_write(const char *s, int n)
+{
+    int ctl = 0;
+    for (int i = 0; i < n && !ctl; i++) ctl = (unsigned char)s[i] < 0x20 || s[i] == 0x7F;
+    key_write(s, n, ctl);
+}
+
+/* an IME edit: erase, pause, then type */
+static void ime_write(const char *dels, int nd, const char *text, int nt)
+{
+    if (nd) key_write(dels, nd, 1);
+    if (nt) key_write(text, nt, 0);
+}
 
 static void paste(const char *s, int n)
 {
     char *b = malloc(n + 1);
     int m = 0;
     if (!b) return;
+    vn_reset(&ime);
     for (int i = 0; i < n; i++) {
         if (s[i] == 0x1B) continue;                 /* never let pasted text end the paste */
         if (s[i] == '\r' && i + 1 < n && s[i + 1] == '\n') continue;
@@ -266,11 +382,9 @@ static int line_bytes(int ay, char *b, uint8_t *map)
     int n = 0;
     for (int x = 0; x < T.cols; x++) {
         if (row[x].attr & A_WCONT) continue;
-        unsigned c = row[x].ch < ' ' ? ' ' : row[x].ch, k = n;
-        if (s_fold && c >= 0x80 && fold(c)) c = fold(c);
-        if (c < 0x80) b[n++] = c;
-        else if (c < 0x800) { b[n++] = 0xC0 | c >> 6; b[n++] = 0x80 | (c & 0x3F); }
-        else { b[n++] = 0xE0 | c >> 12; b[n++] = 0x80 | (c >> 6 & 0x3F); b[n++] = 0x80 | (c & 0x3F); }
+        unsigned c = row[x].ch < ' ' ? ' ' : zt_cell_cp(row[x].ch), k = n;
+        if (s_fold && c >= 0x80 && c < 0x10000 && fold(c)) c = fold(c);
+        n += zt_utf8(c, b + n);
         while (k < (unsigned)n) map[k++] = x;
     }
     b[n] = 0;
@@ -532,9 +646,13 @@ static void draw_badge(void)
     static const char *const names[3] = { "SHIFT", "CTRL", "ALT" };
     char label[24];
     int st = input_sticky(), x = fb_w;
-    for (int m = 0; m < 5; m++) {
+    for (int m = 0; m < 6; m++) {
         uint16_t bg;
-        if (m == 4) {
+        if (m == 5) {
+            if (input_vnimed() ? !ext_ime : !ime_on) continue;
+            snprintf(label, sizeof label, (input_vnimed() ? ext_ime == 2 : ime.method == VN_VNI) ? "VNI" : "VN");
+            bg = rgb565(200, 60, 60);
+        } else if (m == 4) {
             if (ntab < 2) continue;
             snprintf(label, sizeof label, "%d/%d", ctab + 1, ntab);
             bg = rgb565(60, 140, 220);
@@ -595,7 +713,7 @@ static void render(void)
             }
             if (!wide && (c.attr & (A_WIDE | A_WCONT))) c.ch = ' ';    /* orphaned half */
             uint64_t key = c.ch | (uint64_t)c.fg << 16 | (uint64_t)c.bg << 24 |
-                           (uint64_t)c.attr << 32 | (uint64_t)fl << 40 | (uint64_t)wide << 48;
+                           (uint64_t)c.attr << 32 | (uint64_t)fl << 48 | (uint64_t)wide << 56;
             if (cache[y][x] == key && (!wide || cache[y][x + 1] == ~key)) { x += wide; continue; }
             cache[y][x] = key;
             if (wide) cache[y][x + 1] = ~key;
@@ -615,7 +733,9 @@ static void render(void)
             if (fl & 2) { bg = mode == MODE_SELECT ? rgb565(255, 190, 50) : rgb565(200, 200, 200); fg = 0; }
             int px = ox + x * F->w, py = oy + y * F->h;
             fb_glyph(F, px, py, wide || !zt_wide(c.ch) ? c.ch : ' ', fg, bg);
+            if (c.attr & (A_BOLD | A_ITALIC)) fb_style(px, py, F->w * (1 + wide), F->h, fg, bg, c.attr & A_BOLD, c.attr & A_ITALIC);
             if (c.attr & A_UNDER) fb_fill(px, py + F->h - 1, F->w * (1 + wide), 1, fg);
+            if (c.attr & A_STRIKE) fb_fill(px, py + F->h / 2, F->w * (1 + wide), 1, fg);
             x += wide;
         }
     }
@@ -815,12 +935,10 @@ static void sel_copy(void)
         int e = (marking == 1 && y == y1) ? x1 : T.cols - 1;
         while (e >= a && row[e].ch <= ' ') e--;
         for (int x = a; x <= e; x++) {
-            unsigned c = row[x].ch < ' ' ? ' ' : row[x].ch;
+            unsigned c = row[x].ch < ' ' ? ' ' : zt_cell_cp(row[x].ch);
             if (row[x].attr & A_WCONT) continue;
             chars++;
-            if (c < 0x80) b[n++] = c;
-            else if (c < 0x800) { b[n++] = 0xC0 | c >> 6; b[n++] = 0x80 | (c & 0x3F); }
-            else { b[n++] = 0xE0 | c >> 12; b[n++] = 0x80 | (c >> 6 & 0x3F); b[n++] = 0x80 | (c & 0x3F); }
+            n += zt_utf8(c, b + n);
         }
         if (y < y1) { b[n++] = '\n'; chars++; }
     }
@@ -915,7 +1033,7 @@ static void link_start(void)
 /* a program asked for a URL to be opened (ztopen / $BROWSER): confirm first */
 static void osc_open(const char *u, int n)
 {
-    if (browser || n > 4000 || (strncmp(u, "https://", 8) && strncmp(u, "http://", 7))) return;
+    if (browser || n > 4000 || (strncmp(u, "https://", 8) && strncmp(u, "http://", 7) && strncmp(u, "file:///", 8))) return;
     for (int i = 0; i < n; i++) if ((unsigned char)u[i] <= ' ' || u[i] == 0x7F) return;
     while (nlk) free(lk[--nlk].url);
     link_add(u, n, -1, 0, -1, 0);
@@ -993,10 +1111,28 @@ static void tab_switch(int i);
 static void tab_show(int i);
 static void tab_close(int i);
 
+/* Alt+Z turns Vietnamese input on/off, Alt+K switches Telex <-> VNI (and turns it on) */
+static void ime_switch(int method)
+{
+    char m[80];
+    vn_reset(&ime);
+    if (method) { ime.method = ime.method == VN_VNI ? VN_TELEX : VN_VNI; ime_on = 1; }
+    else ime_on = !ime_on;
+    cfg_save();
+    if (ime_on) snprintf(m, sizeof m, TR(S_VNON), ime.method == VN_VNI ? "VNI" : "Telex");
+    else snprintf(m, sizeof m, "%s", TR(S_VNOFF));
+    toast(m, 1200);
+}
+
 /* returns 1 when the key was an application shortcut */
 static int shortcut(int c)
 {
     switch (c) {
+    case 'z': case 'k':     /* with vnimed running it owns these keys */
+        if (input_vnimed()) return 1;
+        if (mode != MODE_TERM) set_mode(MODE_TERM);
+        ime_switch(c == 'k');
+        return 1;
     case 't': tab_new(); return 1;
     case 'n': tab_switch(ctab + 1); return 1;
     case 'p': tab_switch(ctab - 1); return 1;
@@ -1173,6 +1309,15 @@ static void on_key(struct keyev k)
 {
     int c = k.key, lower = (c >= 'A' && c <= 'Z') ? c + 32 : c;
     if (system_key(c)) return;
+    if (c >= K_VNOFF && c <= K_VNVNI) {
+        char m[80];
+        ext_ime = c - K_VNOFF;
+        if (ext_ime) snprintf(m, sizeof m, TR(S_VNON), ext_ime == 2 ? "VNI" : "Telex");
+        else snprintf(m, sizeof m, "%s", TR(S_VNOFF));
+        toast(m, 1200);
+        return;
+    }
+    if (mode != MODE_TERM || (k.mods & (M_CTRL | M_ALT))) vn_reset(&ime);
     if (mode == MODE_SELECT) { sel_key(k); return; }
     if (mode == MODE_SCROLL) { scroll_key(k); return; }
     if (mode == MODE_LINK) { link_key(k); return; }
@@ -1211,6 +1356,17 @@ static void on_key(struct keyev k)
         return;
     }
     if (T.view) { T.view = 0; need = 1; }
+    if (ime_on && !input_vnimed() && !(k.mods & (M_CTRL | M_ALT)) && c < 0x10000) {
+        char out[4 * VN_MAX], b[sizeof out + VN_MAX + 1];
+        int bs;
+        if (vn_key(&ime, c, &bs, out, sizeof out)) {
+            /* erase with DEL like the Backspace key, then type the new tail */
+            memset(b, 127, bs);
+            ime_write(b, bs, out, strlen(out));
+            return;
+        }
+    }
+    vn_reset(&ime);
     send_key(k);
 }
 
@@ -1311,6 +1467,7 @@ static struct tab *tab_alloc(void)
 
 static void tab_free(struct tab *b)
 {
+    if (hq.tab == b) { hq.len = hq.nseg = 0; hq.tab = NULL; }
     if (b->fd >= 0) close(b->fd);
     free(b->t.sb);
     free(b->wq);
@@ -1372,9 +1529,19 @@ static int cli_copy(void)
 static int cli_open(const char *u)
 {
     const char *tty = getenv("ZEROTERM_TTY");
-    if (!u || !*u) { fprintf(stderr, "usage: ztopen URL\n"); return 2; }
+    static char fu[4200];
+    if (!u || !*u) { fprintf(stderr, "usage: ztopen URL|FILE\n"); return 2; }
     if (!tty || !getenv("ZEROTERM")) { fprintf(stderr, "ztopen: not running inside zeroterm\n"); return 1; }
-    if (strncmp(u, "https://", 8) && strncmp(u, "http://", 7)) { fprintf(stderr, "ztopen: only http(s) URLs\n"); return 1; }
+    if (strncmp(u, "https://", 8) && strncmp(u, "http://", 7) && strncmp(u, "file:///", 8)) {
+        /* a local file (image, PDF, HTML...): open it as file:// */
+        char *rp = realpath(u, NULL);
+        if (!rp) { perror(u); return 1; }
+        int n = snprintf(fu, sizeof fu, "file://");
+        for (const unsigned char *c = (const unsigned char *)rp; *c && n < (int)sizeof fu - 4; c++)
+            n += (isalnum(*c) || strchr("/._-~", *c)) ? snprintf(fu + n, 2, "%c", *c) : snprintf(fu + n, 4, "%%%02X", *c);
+        free(rp);
+        u = fu;
+    }
     for (const char *c = u; *c; c++) if ((unsigned char)*c <= ' ' || *c == 0x7F) return 1;
     int fd = open(tty, O_WRONLY | O_NOCTTY);
     if (fd < 0) { perror(tty); return 1; }
@@ -1406,7 +1573,7 @@ int main(int argc, char **argv)
                "  zeroterm [-e command args...]   run on the framebuffer\n"
                "  zeroterm --copy | ztcopy        stdin -> clipboard\n"
                "  zeroterm --paste | ztpaste      clipboard -> stdout\n"
-               "  zeroterm --open URL | ztopen    open URL in zerobrowser (asks first)\n");
+               "  zeroterm --open URL | ztopen    open URL or file (image...) in zerobrowser (asks first)\n");
         return strcmp(argv[1], "--help") && strcmp(argv[1], "-h");
     }
 
@@ -1421,6 +1588,7 @@ int main(int argc, char **argv)
     for (int i = 0; i < zt_nfonts; i++) if (!strcmp(zt_fonts[i].name, "6x12")) fi = i;
     UI = &zt_fonts[fi];
     cfg_load();
+    ext_ime_load();
 
     struct sigaction sa = { .sa_handler = on_signal };
     sigaction(SIGCHLD, &sa, NULL);
@@ -1469,9 +1637,11 @@ int main(int argc, char **argv)
         if (need && !browser && mode != MODE_MENU && mode != MODE_QR) SOONER(last_render + FRAME_MS - now);
         if (toast_until) SOONER(toast_until - now);
         if ((r = input_repeat_due()) >= 0) SOONER(r);
+        if (hq.nseg) SOONER(HQ_GAP);
 
         if (poll(p, n, to) < 0 && errno != EINTR) break;
         if (quit) break;
+        hq_tick(0);
 
         /* pty output; a tab whose pty is gone gets closed */
         for (int i = 0; i < np; i++) {
@@ -1515,7 +1685,7 @@ int main(int argc, char **argv)
         }
         now = now_ms();
         if (toast_until && now >= toast_until) { toast_until = 0; invalidate(); }
-        int badge = input_sticky() | http_running() << 8 | ntab << 12 | ctab << 16;
+        int badge = input_sticky() | http_running() << 8 | ntab << 12 | ctab << 16 | ime_on << 24 | ime.method << 25 | ext_ime << 27 | input_vnimed() << 29;
         if (badge != last_badge) { last_badge = badge; invalidate(); }
         if (need && !browser && mode != MODE_MENU && mode != MODE_QR && now - last_render >= FRAME_MS) {
             render();

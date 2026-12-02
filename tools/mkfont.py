@@ -293,11 +293,95 @@ def box_fix(w, h, table, force=False):
         table[0xFFFD] = pack(g)
 
 
+# Tone marks drawn onto the font's own base letters (ê, ơ, A...), so every size
+# gets all 134 precomposed Vietnamese letters in its own style. Most console
+# fonts only ship a few of them, and TTF glyphs with two stacked marks do not
+# fit in a 12-20 px cell.
+MARKS = {0x301: ["..#", ".#."], 0x300: ["#..", ".#."], 0x309: ["##.", "..#", ".#."],
+         0x303: [".#.#", "#.#."]}
+
+
+def viet_compose(w, h, t):
+    import unicodedata
+    bpr = (w + 7) // 8
+    s = max(1, round(h / 13))
+    out = {}
+    for cp in list(range(0x1EA0, 0x1EFA)) + [0xC0, 0xC1, 0xC3, 0xC8, 0xC9, 0xCC, 0xCD, 0xD2, 0xD3, 0xD5, 0xD9, 0xDA, 0xDD,
+                                               0xE0, 0xE1, 0xE3, 0xE8, 0xE9, 0xEC, 0xED, 0xF2, 0xF3, 0xF5, 0xF9, 0xFA, 0xFD]:
+        if cp in t and cp < 0x1EA0:
+            continue
+        d = unicodedata.normalize("NFD", chr(cp))
+        tone = [m for m in d[1:] if ord(m) in (0x300, 0x301, 0x303, 0x309, 0x323)]
+        if len(tone) != 1:
+            continue
+        base = unicodedata.normalize("NFC", d.replace(tone[0], ""))
+        tone = ord(tone[0])
+        bb = t.get(ord(base)) if len(base) == 1 else None
+        if bb is None:
+            continue
+        g = [[bool(bb[y * bpr + (x >> 3)] & (0x80 >> (x & 7))) for x in range(w)] for y in range(h)]
+        rows = [y for y in range(h) if any(g[y])]
+        cols = [x for x in range(w) if any(g[y][x] for y in range(h))]
+        if not rows:
+            continue
+        top, bot = rows[0], rows[-1]
+        cx = (cols[0] + cols[-1] + 1) / 2
+        if tone == 0x323:                       # dot below
+            need = bot + s + s - (h - 1)        # rows missing at the bottom
+            if need > 0:
+                if top - need < 0:
+                    continue
+                g = g[need:] + [[False] * w for _ in range(need)]
+                bot -= need
+            y0, x0 = bot + 1 + (s if bot + 1 + 2 * s <= h else 0) - (1 if s > 1 and bot + 1 + 2 * s > h else 0), round(cx - s / 2)
+            y0 = min(y0, h - s)
+            for yy in range(y0, y0 + s):
+                for xx in range(x0, x0 + s):
+                    if 0 <= xx < w:
+                        g[yy][xx] = True
+        else:
+            pat = MARKS[tone]
+            mh, mw = len(pat) * s, len(pat[0]) * s
+            if tone == 0x309 and top < mh + s:
+                pat = ["##", ".#"]; mh, mw = 2 * s, 2 * s
+            need = mh + s - top                 # rows missing above the letter
+            free = h - 1 - bot
+            if need > 0 and need <= free:
+                g = [[False] * w for _ in range(need)] + g[:h - need]
+                top += need
+                need = 0
+            if need > 0:                        # no room: put the mark at the top right
+                y0, x0 = 0, w - mw
+                for yy in range(0, mh + 1):
+                    for xx in range(max(0, x0 - s), w):
+                        g[yy][xx] = False
+            else:
+                y0, x0 = top - s - mh, round(cx - mw / 2)
+                if (ord(base) in (0xC2, 0xCA, 0xD4, 0xE2, 0xEA, 0xF4, 0x102, 0x103)) and tone != 0x303:
+                    x0 = min(w - mw, x0 + s)    # beside the circumflex / breve peak
+            x0 = max(0, min(w - mw, x0))
+            for py, line in enumerate(pat):
+                for px_, c in enumerate(line):
+                    if c == "#":
+                        for yy in range(s):
+                            for xx in range(s):
+                                if 0 <= y0 + py * s + yy < h:
+                                    g[y0 + py * s + yy][x0 + px_ * s + xx] = True
+        o = bytearray(bpr * h)
+        for y in range(h):
+            for x in range(w):
+                if g[y][x]:
+                    o[y * bpr + (x >> 3)] |= 0x80 >> (x & 7)
+        out[cp] = bytes(o)
+    return out
+
+
 def main(out):
     fonts = []
     try:
         for label, w, h, px, base in TTF_SIZES:
             fw, fh, t = ttf_font(w, h, px, base)
+            t.update(viet_compose(fw, fh, t))
             t.update(sym_font(fw, fh, px, base, t))
             box_fix(fw, fh, t, True)
             fonts.append((label, fw, fh, t))
@@ -308,6 +392,10 @@ def main(out):
         if w is None:
             sys.stderr.write("mkfont: missing %s\n" % label)
             continue
+        if sum(1 for c in range(0x1EA0, 0x1EFA) if c in t) < 90:     # PSF lacks most of them
+            for cp, bits in viet_compose(w, h, t).items():
+                if cp not in t:
+                    t[cp] = bits
         try:
             for cp, bits in ttf_font(w, h, px, base, viet)[2].items():
                 t.setdefault(cp, bits)

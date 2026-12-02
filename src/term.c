@@ -164,10 +164,13 @@ static void put_char(struct term *t, uint32_t cp)
 {
     if (is_zero(cp)) return;
     if (cp < 0x7F && cp >= 0x60 && t->g[t->gsel] == 1) cp = dec_gfx[cp - 0x60];
+    if (zt_emo_cell(cp)) cp = 0xFFFD;
     if (zt_wide(cp)) {
+        int ok = cp <= 0xFFFF || (cp >= EMO_LO && cp <= EMO_HI);
+        if (cp > 0xFFFF && ok) cp = cp - EMO_LO + EMO_CELL;
         if (t->cx >= t->cols - 1 && !t->wrapnext && t->autowrap) put_cell(t, ' ', 0);
-        put_cell(t, cp > 0xFFFF ? 0xFFFD : (uint16_t)cp, cp > 0xFFFF ? 0 : A_WIDE);
-        put_cell(t, ' ', cp > 0xFFFF ? 0 : A_WCONT);
+        put_cell(t, ok ? (uint16_t)cp : 0xFFFD, ok ? A_WIDE : 0);
+        put_cell(t, ' ', ok ? A_WCONT : 0);
         t->lastch = 0;
         return;
     }
@@ -215,6 +218,10 @@ static void sgr(struct term *t)
             if (i + 1 < t->npar && t->sub[i + 1] && t->par[i + 1] == 0) t->pen.attr &= ~A_UNDER;
             else t->pen.attr |= A_UNDER;
         }
+        else if (p == 3) t->pen.attr |= A_ITALIC;
+        else if (p == 9) t->pen.attr |= A_STRIKE;
+        else if (p == 23) t->pen.attr &= ~A_ITALIC;
+        else if (p == 29) t->pen.attr &= ~A_STRIKE;
         else if (p == 7) t->pen.attr |= A_REV;
         else if (p == 21) t->pen.attr |= A_UNDER;
         else if (p == 22) t->pen.attr &= ~(A_BOLD | A_DIM);

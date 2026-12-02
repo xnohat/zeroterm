@@ -27,12 +27,13 @@ A tiny terminal for the **M5Stack CardputerZero** (320×170 screen, 46-key keybo
 10. [Web clipboard via QR code](#web-clipboard-via-qr-code)
 11. [Command-line clipboard: ztcopy and ztpaste](#command-line-clipboard-ztcopy-and-ztpaste)
 12. [Language](#language)
-13. [Configuration](#configuration)
-14. [Building from source](#building-from-source)
-15. [Source layout](#source-layout)
-16. [Troubleshooting](#troubleshooting)
-17. [Security](#security)
-18. [References](#references)
+13. [Vietnamese input (Telex / VNI)](#vietnamese-input-telex--vni)
+14. [Configuration](#configuration)
+15. [Building from source](#building-from-source)
+16. [Source layout](#source-layout)
+17. [Troubleshooting](#troubleshooting)
+18. [Security](#security)
+19. [References](#references)
 
 ---
 
@@ -127,6 +128,8 @@ All zeroterm shortcuts use **Alt**, so Ctrl+C, Ctrl+V, etc. still go to the prog
 | **Alt+O** | Pick a link on screen and open it in ZeroBrowser (see [Links](#links)) |
 | **Alt+T** | New tab: another shell, started in the current directory (up to 8) |
 | **Alt+N** / **Alt+P** | Next / previous tab (the top-right pill shows `2/3`; `exit` closes a tab). Each tab keeps its own text size |
+| **Alt+Z** | Vietnamese input on / off (the top-right pill shows `VN` or `VNI`) |
+| **Alt+K** | Switch Telex ↔ VNI (turns Vietnamese input on) |
 | Fn+L / Fn+M | Scroll back / forward a page (outside vim, htop…) |
 | Shift + Fn+L / Fn+M | Scroll a page even inside vim, less… |
 | Alt or Shift + Fn+F / Fn+X | Scroll one line |
@@ -145,7 +148,7 @@ All zeroterm shortcuts use **Alt**, so Ctrl+C, Ctrl+V, etc. still go to the prog
 
 ### Alt shortcuts taken from bash
 
-zeroterm keeps Alt+Q, S, U, F, O, V, T, N, P, 1, 2 for itself, so bash (readline) never sees them. Two of them are useful in bash:
+zeroterm keeps Alt+Q, S, U, F, O, V, T, N, P, Z, K, 1, 2 for itself, so bash (readline) never sees them. Two of them are useful in bash:
 
 - **Alt+F** (`forward-word`) moves the cursor to the end of the next word of the command you are typing. With the cursor at the start of `git commit -m "fix scroll"`, each press goes `git|` → `git commit|` → `git commit -m|` → `"fix|` …. Letters and digits form a word; spaces, `-`, `"`, `/` and `.` break it.
 - **Alt+U** (`upcase-word`) turns the rest of the current word upper-case (`hello` → `HELLO`).
@@ -261,6 +264,8 @@ ZeroBrowser takes over the screen and keyboard; quit it (Q) to come back. The pr
 
 Programs can open links too: zeroterm sets `BROWSER=ztopen`, so `xdg-open URL` (and tools that follow `$BROWSER`, such as `claude /login`) ask zeroterm to open it. You get the same link bar first and press Enter to open, Esc to refuse. `ztopen URL` does it by hand.
 
+`ztopen` also takes a local file, e.g. `ztopen photo.png` or `ztopen report.pdf`: it is opened as `file://` in zerobrowser (after the same confirmation). Use it to look at images, since a text terminal cannot draw them (Claude Code only shows `[Image #1]` in any terminal).
+
 ---
 
 ## Web clipboard via QR code
@@ -317,6 +322,22 @@ Press **Fn+H** then **L** to cycle **English → Tiếng Việt → 中文 → �
 
 ---
 
+## Vietnamese input (Telex / VNI)
+
+zeroterm has a built-in Vietnamese input method, so everything running in the terminal (bash, nano, vim, Claude Code…) gets Vietnamese without any setup. There is no X11/Wayland on the CardputerZero, so ibus/fcitx cannot be used.
+
+- **Alt+Z** turns it on / off, **Alt+K** switches between Telex and VNI. The choice is saved.
+- **Telex:** `aa` â, `aw` ă, `ee` ê, `oo` ô, `ow` ơ, `uw` / `w` ư, `uow` ươ, `dd` đ; tones `s` sắc, `f` huyền, `r` hỏi, `x` ngã, `j` nặng, `z` removes the tone. Example: `Vieejt Nam`, `dduowcj`, `nguwowif`.
+- **VNI:** `6` circumflex (â ê ô), `7` horn (ơ ư, `uo7` ươ), `8` breve (ă), `9` đ; tones `1` sắc, `2` huyền, `3` hỏi, `4` ngã, `5` nặng, `0` removes the tone. Example: `Vie65t Nam`, `d9u7o7c5`.
+- Marks may be typed at the end of the word (`tieengs`, `hoaf` → hòa, then `n` → hoàn: the tone moves by itself). Tones go on the old-style position (hòa, khỏe, thủy).
+- Pressing a mark twice types the key itself: `ass` → as, `aaa` → aa, `a11` → a1.
+- Only words that can be Vietnamese syllables are changed, so most commands (`ls`, `git`, `make`, `cd ~/src`) pass untouched. Words like `test` still turn into `tét`: switch off with Alt+Z while typing commands or code, or in vim normal mode.
+- The engine edits what you typed by sending Backspace (DEL) and the new letters, like Unikey's backspace mode. It works in any program that treats DEL as "delete one character".
+
+The engine (`src/vnime.c`) is a standalone file with no dependencies; other apps can reuse it.
+
+---
+
 ## Configuration
 
 | File | Contents |
@@ -330,6 +351,8 @@ Example `~/.config/zeroterm/config`:
 font=6x12      # 5x9, 6x12, 8x14, 8x16, 10x20, 12x24, 16x32
 lang=en        # en, vi, zh, ja, ko
 port=8080      # web clipboard port (1024-65535)
+ime=telex      # telex or vni
+vn=1           # Vietnamese input on (1) / off (0)
 ```
 
 Clear all clipboard history: `rm -rf ~/.local/share/zeroterm/clip`.
@@ -363,6 +386,7 @@ Fonts are pre-generated and committed (`src/fonts.c`, `data/wide-*.bin`). Regene
 ```bash
 python3 tools/mkfont.py src/fonts.c   # needs python3-pil and console-setup fonts
 python3 tools/mkwide.py data          # needs fonts-noto-cjk, takes a few minutes on the CM0
+python3 tools/mkemoji.py NotoEmoji.ttf data   # then merge monochrome emoji (Noto Emoji, OFL)
 ```
 
 ### Headless testing
@@ -390,12 +414,13 @@ t.close()
 | `src/term.c` | VT100/xterm emulator: 256/truecolor, scroll regions, alternate screen, bracketed paste, OSC 52, wide characters |
 | `src/fb.c` | RGB565 framebuffer drawing, glyph lookup, mmapped CJK fonts |
 | `src/input.c` | evdev input, tca8418 Sym map, sticky Ctrl/Alt/Shift, auto-repeat |
+| `src/vnime.c` | Vietnamese input engine (Telex / VNI), standalone |
 | `src/clip.c` | file-based clipboard shared by the terminal, web page and `ztcopy`/`ztpaste` |
 | `src/http.c` | single-threaded non-blocking HTTP server inside the main loop |
 | `src/qr.c` | QR code generation via `libqrencode` (dlopen) |
 | `src/page.html` | web clipboard page, embedded into the binary at build time |
 | `src/fonts.c` | bitmap fonts (generated by `tools/mkfont.py`) |
-| `data/wide-*.bin` | CJK fonts (generated by `tools/mkwide.py`) |
+| `data/wide-*.bin` | CJK fonts (generated by `tools/mkwide.py`) plus monochrome emoji (`tools/mkemoji.py`, from Noto Emoji) |
 | `assets/` | launcher icon and `.desktop` file |
 
 Designed for a weak machine:

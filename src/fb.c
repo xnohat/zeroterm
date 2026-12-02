@@ -144,9 +144,24 @@ static void narrow_glyph(const struct font *f, int x, int y, uint32_t ch, uint16
     }
 }
 
+void fb_style(int x, int y, int w, int h, uint16_t fg, uint16_t bg, int bold, int italic)
+{
+    if (x < 0 || y < 0 || x + w > fb_w || y + h > fb_h) return;
+    for (int r = 0; r < h; r++) {
+        uint16_t *p = fbp + (size_t)(y + r) * stride + x;
+        if (bold)       /* smear one pixel to the right */
+            for (int i = w - 1; i > 0; i--) if (p[i - 1] == fg) p[i] = fg;
+        if (italic && r < h * 2 / 5) {     /* lean: top rows one pixel right */
+            for (int i = w - 1; i > 0; i--) p[i] = p[i - 1];
+            p[0] = bg;
+        }
+    }
+}
+
 int fb_glyph(const struct font *f, int x, int y, uint32_t ch, uint16_t fg, uint16_t bg)
 {
-    if (zt_wide(ch)) {
+    if (ch >= EMO_LO && ch <= EMO_HI) ch = ch - EMO_LO + EMO_CELL;
+    if (zt_wide(ch) || zt_emo_cell(ch)) {
         struct wide *wd = NULL;
         const uint8_t *g = wide_glyph(f, ch, &wd);
         if (x < 0 || y < 0 || x + 2 * f->w > fb_w || y + f->h > fb_h) return 2;

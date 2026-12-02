@@ -23,8 +23,25 @@ extern const int zt_nfonts;
 
 /* ---- terminal emulator (term.c) ---- */
 /* A_WIDE: left half of a double-width character; A_WCONT: its right half */
-enum { A_BOLD = 1, A_UNDER = 2, A_REV = 4, A_DEFFG = 8, A_DEFBG = 16, A_DIM = 32, A_WIDE = 64, A_WCONT = 128 };
-struct cell { uint16_t ch; uint8_t fg, bg, attr; };
+enum { A_BOLD = 1, A_UNDER = 2, A_REV = 4, A_DEFFG = 8, A_DEFBG = 16, A_DIM = 32, A_WIDE = 64, A_WCONT = 128,
+       A_ITALIC = 256, A_STRIKE = 512 };
+struct cell { uint16_t ch; uint8_t fg, bg; uint16_t attr; };
+
+/* Emoji U+1F300..U+1FAFF live in 16-bit cells as U+E000..U+E7FF (private use
+ * code points from programs are stored as U+FFFD, so the range is free). */
+#define EMO_LO 0x1F300
+#define EMO_HI 0x1FAFF
+#define EMO_CELL 0xE000
+static inline int zt_emo_cell(uint32_t c) { return c >= EMO_CELL && c <= EMO_CELL + (EMO_HI - EMO_LO); }
+static inline uint32_t zt_cell_cp(uint32_t c) { return zt_emo_cell(c) ? c - EMO_CELL + EMO_LO : c; }
+static inline int zt_utf8(uint32_t c, char *o)
+{
+    if (c < 0x80) { o[0] = c; return 1; }
+    if (c < 0x800) { o[0] = 0xC0 | c >> 6; o[1] = 0x80 | (c & 0x3F); return 2; }
+    if (c < 0x10000) { o[0] = 0xE0 | c >> 12; o[1] = 0x80 | (c >> 6 & 0x3F); o[2] = 0x80 | (c & 0x3F); return 3; }
+    o[0] = 0xF0 | c >> 18; o[1] = 0x80 | (c >> 12 & 0x3F); o[2] = 0x80 | (c >> 6 & 0x3F); o[3] = 0x80 | (c & 0x3F);
+    return 4;
+}
 
 struct term {
     int cols, rows;
@@ -68,6 +85,8 @@ void fb_fill(int x, int y, int w, int h, uint16_t c);
 /* draws one character, returns the number of cells it used (1 or 2) */
 int fb_glyph(const struct font *f, int x, int y, uint32_t ch, uint16_t fg, uint16_t bg);
 int fb_text(const struct font *f, int x, int y, const char *utf8, uint16_t fg, uint16_t bg);
+/* fake bold / italic on a cell already drawn with fg on bg */
+void fb_style(int x, int y, int w, int h, uint16_t fg, uint16_t bg, int bold, int italic);
 uint16_t rgb565(int r, int g, int b);
 extern uint16_t zt_pal[256];
 void fb_pal_init(void);
@@ -75,7 +94,8 @@ void fb_pal_init(void);
 /* ---- keyboard (input.c) ---- */
 enum {
     K_NONE = 0, K_UP = 0x10000, K_DOWN, K_LEFT, K_RIGHT, K_HOME, K_END, K_PGUP, K_PGDN,
-    K_INS, K_DEL, K_F1, K_F12 = K_F1 + 11, K_HELP, K_SHOT, K_BRUP, K_BRDN, K_VOLUP, K_VOLDN, K_MUTE
+    K_INS, K_DEL, K_F1, K_F12 = K_F1 + 11, K_HELP, K_SHOT, K_BRUP, K_BRDN, K_VOLUP, K_VOLDN, K_MUTE,
+    K_VNOFF, K_VNTELEX, K_VNVNI    /* vnimed state changes */
 };
 enum { M_SHIFT = 1, M_CTRL = 2, M_ALT = 4 };
 struct keyev { int key; int mods; };    /* key: unicode char or K_* */
@@ -89,6 +109,7 @@ int input_repeat(struct keyev *out);
 void input_rescan(void);
 int input_sticky(void);                 /* latched M_* bits, <<4 when locked */
 void input_reset(void);                 /* drop queued events and modifier state */
+int input_vnimed(void);                 /* the system-wide input method (vnimed) is running */
 
 /* ---- clipboard (clip.c) ---- */
 int clip_add(const char *data, int len);            /* new current entry */
