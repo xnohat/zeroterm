@@ -1,15 +1,15 @@
 CC      ?= gcc
 CFLAGS  ?= -Os -Wall -Wextra -Wno-unused-parameter -ffunction-sections -fdata-sections
 LDFLAGS ?= -Wl,--gc-sections
-VERSION  = 0.1.9
+VERSION  = 0.1.10
 APPDIR   = /usr/share/APPLaunch
-OBJ      = src/main.o src/term.o src/fb.o src/input.o src/clip.o src/qr.o src/http.o src/fonts.o src/vnime.o
+OBJ      = src/main.o src/term.o src/fb.o src/input.o src/clip.o src/qr.o src/http.o src/fonts.o
 
 zeroterm: $(OBJ)
 	$(CC) $(LDFLAGS) -o $@ $(OBJ) -ldl -lutil
 	strip $@
 
-src/%.o: src/%.c src/zt.h src/vnime.h src/vnkeys.h
+src/%.o: src/%.c src/zt.h src/vnkeys.h
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 src/http.o: src/page.h

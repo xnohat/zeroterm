@@ -128,8 +128,8 @@ All zeroterm shortcuts use **Alt**, so Ctrl+C, Ctrl+V, etc. still go to the prog
 | **Alt+O** | Pick a link on screen and open it in ZeroBrowser (see [Links](#links)) |
 | **Alt+T** | New tab: another shell, started in the current directory (up to 8) |
 | **Alt+N** / **Alt+P** | Next / previous tab (the top-right pill shows `2/3`; `exit` closes a tab). Each tab keeps its own text size |
-| **Alt+Z** | Vietnamese input on / off (the top-right pill shows `VN` or `VNI`) |
-| **Alt+K** | Switch Telex ↔ VNI (turns Vietnamese input on) |
+| **Alt+Z** | Vietnamese input on / off via vnimed (the top-right pill shows `VN` or `VNI`) |
+| **Alt+K** | Switch Telex ↔ VNI via vnimed (turns Vietnamese input on) |
 | Fn+L / Fn+M | Scroll back / forward a page (outside vim, htop…) |
 | Shift + Fn+L / Fn+M | Scroll a page even inside vim, less… |
 | Alt or Shift + Fn+F / Fn+X | Scroll one line |
@@ -324,17 +324,10 @@ Press **Fn+H** then **L** to cycle **English → Tiếng Việt → 中文 → �
 
 ## Vietnamese input (Telex / VNI)
 
-zeroterm has a built-in Vietnamese input method, so everything running in the terminal (bash, nano, vim, Claude Code…) gets Vietnamese without any setup. There is no X11/Wayland on the CardputerZero, so ibus/fcitx cannot be used.
+Vietnamese typing comes from **vnimed**, the system-wide input method for the CardputerZero (package `vnimed`, source github.com/xnohat/vnime). zeroterm no longer has its own engine; it shows vnimed's state in the top-right pill (`VN` / `VNI`) and leaves Alt+Z / Alt+K to it.
 
-- **Alt+Z** turns it on / off, **Alt+K** switches between Telex and VNI. The choice is saved.
-- **Telex:** `aa` â, `aw` ă, `ee` ê, `oo` ô, `ow` ơ, `uw` / `w` ư, `uow` ươ, `dd` đ; tones `s` sắc, `f` huyền, `r` hỏi, `x` ngã, `j` nặng, `z` removes the tone. Example: `Vieejt Nam`, `dduowcj`, `nguwowif`.
-- **VNI:** `6` circumflex (â ê ô), `7` horn (ơ ư, `uo7` ươ), `8` breve (ă), `9` đ; tones `1` sắc, `2` huyền, `3` hỏi, `4` ngã, `5` nặng, `0` removes the tone. Example: `Vie65t Nam`, `d9u7o7c5`.
-- Marks may be typed at the end of the word (`tieengs`, `hoaf` → hòa, then `n` → hoàn: the tone moves by itself). Tones go on the old-style position (hòa, khỏe, thủy).
-- Pressing a mark twice types the key itself: `ass` → as, `aaa` → aa, `a11` → a1.
-- Only words that can be Vietnamese syllables are changed, so most commands (`ls`, `git`, `make`, `cd ~/src`) pass untouched. Words like `test` still turn into `tét`: switch off with Alt+Z while typing commands or code, or in vim normal mode.
-- The engine edits what you typed by sending Backspace (DEL) and the new letters, like Unikey's backspace mode. It works in any program that treats DEL as "delete one character".
-
-The engine (`src/vnime.c`) is a standalone file with no dependencies; other apps can reuse it.
+- **Alt+Z** turns it on / off, **Alt+K** switches between Telex and VNI (handled by vnimed).
+- vnimed edits what you typed by sending Backspace (DEL) and the new letters. zeroterm writes each DEL to the program on its own and waits until the program has read it before writing the new letters, because some programs (Claude Code) drop letters that arrive in the same read as a DEL.
 
 ---
 
@@ -351,8 +344,6 @@ Example `~/.config/zeroterm/config`:
 font=6x12      # 5x9, 6x12, 8x14, 8x16, 10x20, 12x24, 16x32
 lang=en        # en, vi, zh, ja, ko
 port=8080      # web clipboard port (1024-65535)
-ime=telex      # telex or vni
-vn=1           # Vietnamese input on (1) / off (0)
 ```
 
 Clear all clipboard history: `rm -rf ~/.local/share/zeroterm/clip`.
@@ -414,7 +405,6 @@ t.close()
 | `src/term.c` | VT100/xterm emulator: 256/truecolor, scroll regions, alternate screen, bracketed paste, OSC 52, wide characters |
 | `src/fb.c` | RGB565 framebuffer drawing, glyph lookup, mmapped CJK fonts |
 | `src/input.c` | evdev input, tca8418 Sym map, sticky Ctrl/Alt/Shift, auto-repeat |
-| `src/vnime.c` | Vietnamese input engine (Telex / VNI), standalone |
 | `src/clip.c` | file-based clipboard shared by the terminal, web page and `ztcopy`/`ztpaste` |
 | `src/http.c` | single-threaded non-blocking HTTP server inside the main loop |
 | `src/qr.c` | QR code generation via `libqrencode` (dlopen) |

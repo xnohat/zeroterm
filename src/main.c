@@ -18,7 +18,6 @@
 #include <time.h>
 #include <unistd.h>
 #include "zt.h"
-#include "vnime.h"
 
 #define VERSION "0.1.9"
 #define HTTP_IDLE_MS (10 * 60 * 1000)
@@ -41,8 +40,6 @@ static struct tab *tw;      /* tab whose output is being parsed (for replies) */
 #define T (tabs[ctab]->t)
 
 static int fi = 1, lang, cfg_port = 8080;
-static struct vnime ime = { .method = VN_TELEX };     /* Vietnamese input */
-static int ime_on;
 static int ext_ime;          /* vnimed state: 0 off, 1 Telex, 2 VNI */
 
 static void ext_ime_load(void)
@@ -192,8 +189,6 @@ static void cfg_load(void)
         } else if (sscanf(line, "lang=%39s", v) == 1) {
             for (int i = 0; i < NLANG; i++) if (!strcmp(v, lang_code[i])) lang = i;
         }
-        else if (sscanf(line, "ime=%39s", v) == 1) ime.method = strcmp(v, "vni") ? VN_TELEX : VN_VNI;
-        else if (sscanf(line, "vn=%39s", v) == 1) ime_on = atoi(v) != 0;
         else if (sscanf(line, "port=%39s", v) == 1 && atoi(v) > 1023 && atoi(v) < 65536) cfg_port = atoi(v);
     }
     fclose(f);
@@ -205,8 +200,7 @@ static void cfg_save(void)
     cfg_path(p, sizeof p, 1);
     FILE *f = fopen(p, "w");
     if (!f) return;
-    fprintf(f, "font=%s\nlang=%s\nport=%d\nime=%s\nvn=%d\n", zt_fonts[fi].name, lang_code[lang], cfg_port,
-            ime.method == VN_VNI ? "vni" : "telex", ime_on);
+    fprintf(f, "font=%s\nlang=%s\nport=%d\n", zt_fonts[fi].name, lang_code[lang], cfg_port);
     fclose(f);
 }
 
@@ -322,19 +316,11 @@ static void pty_write(const char *s, int n)
     key_write(s, n, ctl);
 }
 
-/* an IME edit: erase, pause, then type */
-static void ime_write(const char *dels, int nd, const char *text, int nt)
-{
-    if (nd) key_write(dels, nd, 1);
-    if (nt) key_write(text, nt, 0);
-}
-
 static void paste(const char *s, int n)
 {
     char *b = malloc(n + 1);
     int m = 0;
     if (!b) return;
-    vn_reset(&ime);
     for (int i = 0; i < n; i++) {
         if (s[i] == 0x1B) continue;                 /* never let pasted text end the paste */
         if (s[i] == '\r' && i + 1 < n && s[i + 1] == '\n') continue;
@@ -649,8 +635,8 @@ static void draw_badge(void)
     for (int m = 0; m < 6; m++) {
         uint16_t bg;
         if (m == 5) {
-            if (input_vnimed() ? !ext_ime : !ime_on) continue;
-            snprintf(label, sizeof label, (input_vnimed() ? ext_ime == 2 : ime.method == VN_VNI) ? "VNI" : "VN");
+            if (!input_vnimed() || !ext_ime) continue;
+            snprintf(label, sizeof label, ext_ime == 2 ? "VNI" : "VN");
             bg = rgb565(200, 60, 60);
         } else if (m == 4) {
             if (ntab < 2) continue;
@@ -1111,28 +1097,12 @@ static void tab_switch(int i);
 static void tab_show(int i);
 static void tab_close(int i);
 
-/* Alt+Z turns Vietnamese input on/off, Alt+K switches Telex <-> VNI (and turns it on) */
-static void ime_switch(int method)
-{
-    char m[80];
-    vn_reset(&ime);
-    if (method) { ime.method = ime.method == VN_VNI ? VN_TELEX : VN_VNI; ime_on = 1; }
-    else ime_on = !ime_on;
-    cfg_save();
-    if (ime_on) snprintf(m, sizeof m, TR(S_VNON), ime.method == VN_VNI ? "VNI" : "Telex");
-    else snprintf(m, sizeof m, "%s", TR(S_VNOFF));
-    toast(m, 1200);
-}
-
 /* returns 1 when the key was an application shortcut */
 static int shortcut(int c)
 {
     switch (c) {
-    case 'z': case 'k':     /* with vnimed running it owns these keys */
-        if (input_vnimed()) return 1;
-        if (mode != MODE_TERM) set_mode(MODE_TERM);
-        ime_switch(c == 'k');
-        return 1;
+    case 'z': case 'k':     /* vnimed owns these keys (Vietnamese on/off, Telex/VNI) */
+        return input_vnimed();
     case 't': tab_new(); return 1;
     case 'n': tab_switch(ctab + 1); return 1;
     case 'p': tab_switch(ctab - 1); return 1;
@@ -1317,7 +1287,6 @@ static void on_key(struct keyev k)
         toast(m, 1200);
         return;
     }
-    if (mode != MODE_TERM || (k.mods & (M_CTRL | M_ALT))) vn_reset(&ime);
     if (mode == MODE_SELECT) { sel_key(k); return; }
     if (mode == MODE_SCROLL) { scroll_key(k); return; }
     if (mode == MODE_LINK) { link_key(k); return; }
@@ -1356,17 +1325,6 @@ static void on_key(struct keyev k)
         return;
     }
     if (T.view) { T.view = 0; need = 1; }
-    if (ime_on && !input_vnimed() && !(k.mods & (M_CTRL | M_ALT)) && c < 0x10000) {
-        char out[4 * VN_MAX], b[sizeof out + VN_MAX + 1];
-        int bs;
-        if (vn_key(&ime, c, &bs, out, sizeof out)) {
-            /* erase with DEL like the Backspace key, then type the new tail */
-            memset(b, 127, bs);
-            ime_write(b, bs, out, strlen(out));
-            return;
-        }
-    }
-    vn_reset(&ime);
     send_key(k);
 }
 
@@ -1685,7 +1643,7 @@ int main(int argc, char **argv)
         }
         now = now_ms();
         if (toast_until && now >= toast_until) { toast_until = 0; invalidate(); }
-        int badge = input_sticky() | http_running() << 8 | ntab << 12 | ctab << 16 | ime_on << 24 | ime.method << 25 | ext_ime << 27 | input_vnimed() << 29;
+        int badge = input_sticky() | http_running() << 8 | ntab << 12 | ctab << 16 | ext_ime << 24 | input_vnimed() << 26;
         if (badge != last_badge) { last_badge = badge; invalidate(); }
         if (need && !browser && mode != MODE_MENU && mode != MODE_QR && now - last_render >= FRAME_MS) {
             render();
