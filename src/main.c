@@ -1351,6 +1351,12 @@ static void open_cb(const char *s, int n)
         if (tabs[i] == tw && i != ctab) tab_switch(i);
     osc_open(s, n);
 }
+/* a program asked for bigger/smaller text: only the tab on screen */
+static int font_req;     /* applied after the output is parsed, not mid-sequence */
+static void font_cb(int d)
+{
+    if (!tw || tw == tabs[ctab]) font_req += d;
+}
 
 /* starts a shell (or cmd) on a new pty in dir; -1 on failure */
 static int spawn(struct tab *b, char **cmd, const char *dir)
@@ -1420,6 +1426,7 @@ static struct tab *tab_alloc(void)
     b->t.reply = reply_cb;
     b->t.setclip = clip_cb;
     b->t.openurl = open_cb;
+    b->t.setfont = font_cb;
     return b;
 }
 
@@ -1622,6 +1629,7 @@ int main(int argc, char **argv)
             if (quit) break;
         }
         if (quit) break;
+        if (font_req) { apply_font(fi + (font_req > 0 ? 1 : -1), 1); font_req = 0; need = 1; }
 
         struct keyev ev[32];
         for (int i = 0; i < ni; i++) {

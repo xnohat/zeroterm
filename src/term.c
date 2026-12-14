@@ -384,6 +384,7 @@ static void osc_done(struct term *t)
 {
     t->osc[t->osclen] = 0;
     if (!strncmp(t->osc, "7770;open;", 10) && t->openurl) { t->openurl(t->osc + 10, t->osclen - 10); return; }
+    if (!strncmp(t->osc, "7770;font;", 10) && t->setfont) { t->setfont(t->osc[10] == '-' ? -1 : 1); return; }
     if (strncmp(t->osc, "52;", 3) || !t->setclip) return;
     char *d = strchr(t->osc + 3, ';');
     if (!d || d[1] == '?') return;      /* reading the clipboard back is refused */
@@ -404,8 +405,9 @@ static void reset(struct term *t)
     int c = t->cols, r = t->rows;
     void *sb = t->sb; int h = t->sb_head, l = t->sb_len;
     void (*rp)(const char *, int) = t->reply, (*sc)(const char *, int) = t->setclip, (*ou)(const char *, int) = t->openurl;
+    void (*sf)(int) = t->setfont;
     memset(t, 0, offsetof(struct term, osc));
-    t->sb = sb; t->sb_head = h; t->sb_len = l; t->reply = rp; t->setclip = sc; t->openurl = ou;
+    t->sb = sb; t->sb_head = h; t->sb_len = l; t->reply = rp; t->setclip = sc; t->openurl = ou; t->setfont = sf;
     t->cols = c; t->rows = r; t->top = 0; t->bot = r - 1;
     t->cursor_on = 1; t->autowrap = 1;
     t->pen.attr = A_DEFFG | A_DEFBG; t->pen.fg = 7; t->pen.ch = ' ';

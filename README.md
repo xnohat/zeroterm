@@ -166,6 +166,8 @@ To still use the taken ones:
 
 Press **Alt+1** / **Alt+2** to cycle through 7 sizes. The bottom of the screen shows the font name and columns × rows. The size is saved for next time.
 
+Programs can change it too: print `\033]7770;font;+\007` (bigger) or `\033]7770;font;-\007` (smaller). zedit's View menu uses this.
+
 | Size | Columns × rows | Notes |
 |---|---|---|
 | 5x9 | 64 × 18 | tiny, fits the most text |

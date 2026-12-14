@@ -68,6 +68,7 @@ struct term {
     void (*reply)(const char *, int);       /* bytes back to the pty */
     void (*setclip)(const char *, int);     /* OSC 52 */
     void (*openurl)(const char *, int);     /* OSC 7770;open;URL (sent by ztopen) */
+    void (*setfont)(int);                    /* OSC 7770;font;+ / - (text size, e.g. from zedit) */
     long nlines;                /* lines ever pushed to scrollback: nlines + y is a stable line id */
 };
 void term_init(struct term *t, int cols, int rows);
