@@ -665,21 +665,8 @@ static void apply_font(int idx, int announce)
     }
 }
 
-/* Alt+1 / Alt+2: with an app zoom only the zoomed rows change size (down to the plain font) */
-static void font_step(int d)
-{
-    struct tab *b = tabs[ctab];
-    if (zoom_live(b) && (d > 0 || b->zn > 0)) {
-        int br, old = b->zn;
-        b->zn += d;
-        zoom_body(b, fi, &br);
-        if (b->zn != old || d < 0) { apply_font(fi, 1); return; }
-        b->zn = old;
-        toast("biggest", 900);
-        return;
-    }
-    apply_font(fi + d, 1);
-}
+/* Alt+1 / Alt+2: the whole terminal font (an app's zoomed rows stay the same steps bigger) */
+static void font_step(int d) { apply_font(fi + d, 1); }
 
 static int in_sel(int x, int y)
 {
@@ -1199,6 +1186,13 @@ static void send_key(struct keyev k)
     int n = 0, c = k.key, m = 1 + (k.mods & M_SHIFT ? 1 : 0) + (k.mods & M_ALT ? 2 : 0) + (k.mods & M_CTRL ? 4 : 0);
     if (c < 0x10000) {
         if (c == '\t' && (k.mods & M_SHIFT)) { pty_write("\033[Z", 3); return; }
+        /* an app that asked for text zoom (zedit) gets Ctrl+1 / Ctrl+2 as their own keys
+           (xterm modifyOtherKeys form); a shell still gets Ctrl+2 as NUL */
+        if ((k.mods & (M_CTRL | M_ALT)) == M_CTRL && (c == '1' || c == '2') && zoom_live(tabs[ctab])) {
+            n = snprintf(b, sizeof b, "\033[27;5;%d~", c);
+            pty_write(b, n);
+            return;
+        }
         if (k.mods & M_CTRL) {
             if (c >= 'a' && c <= 'z') c -= 96;
             else if (c >= '@' && c <= '_') c -= 64;

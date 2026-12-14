@@ -168,7 +168,7 @@ Press **Alt+1** / **Alt+2** to cycle through 7 sizes. The bottom of the screen s
 
 Programs can change it too: print `\033]7770;font;+\007` (bigger) or `\033]7770;font;-\007` (smaller). zedit's View menu uses this.
 
-Text zoom for full-screen apps: on the alternate screen an app can print `\033]7770;zoom;TOP;BOTTOM;STEPS\007`. The top TOP rows and the bottom BOTTOM rows keep the font; the rows between are drawn STEPS font sizes bigger (fewer, wider cells). zeroterm answers `\033]7770;zoom;STEPS;COLS;ROWS;TERMCOLS;TERMROWS\007` (COLS x ROWS = the big rows). While it is on, Alt+1 / Alt+2 change only the big rows. It ends when the app leaves the alternate screen. zedit uses it so the text gets bigger while its menu, tabs and status rows stay small.
+Text zoom for full-screen apps: on the alternate screen an app can print `\033]7770;zoom;TOP;BOTTOM;STEPS\007`. The top TOP rows and the bottom BOTTOM rows keep the font; the rows between are drawn STEPS font sizes bigger (fewer, wider cells). zeroterm answers `\033]7770;zoom;STEPS;COLS;ROWS;TERMCOLS;TERMROWS\007` (COLS x ROWS = the big rows). While it is on, Ctrl+1 / Ctrl+2 are sent to the app as `\033[27;5;49~` / `\033[27;5;50~` (zedit sizes its text with them); Alt+1 / Alt+2 still change the whole terminal. It ends when the app leaves the alternate screen. zedit uses it so the text gets bigger while its menu, tabs and status rows stay small.
 
 | Size | Columns × rows | Notes |
 |---|---|---|
