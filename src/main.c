@@ -32,6 +32,9 @@ struct tab {
     int fd;                 /* pty master */
     pid_t pid;
     int fi;                 /* font index: each tab keeps its own text size */
+    /* zoom (asked by an app on the alternate screen, e.g. zedit): the top zt and bottom zb
+       rows keep the font, the rows between use a font zn steps bigger */
+    int zon, zt, zb, zn, zlaid;
     char *wq; int wlen, wcap;   /* bytes waiting to be written to the pty */
 };
 static struct tab *tabs[MAXTAB];
@@ -53,6 +56,9 @@ static void ext_ime_load(void)
 }
 static const struct font *F, *UI;
 static int ox, oy;
+/* per row of the current tab: font, left and top pixel, cells drawn */
+static const struct font *rowf[MAXROWS];
+static int rowx[MAXROWS], rowy[MAXROWS], rowc[MAXROWS];
 static volatile sig_atomic_t quit;
 static uint64_t cache[MAXROWS][MAXCOLS];
 static int mode, need = 1, last_badge = -1;
@@ -585,9 +591,34 @@ static int text_cells(const char *s)    /* width of UTF-8 text in cells */
     return n;
 }
 
+static int zoom_live(struct tab *b) { return b->zon && b->t.altscreen; }
+
+/* font index of the zoomed rows, and how many of them fit */
+static int zoom_body(struct tab *b, int f, int *rows)
+{
+    int n = b->zn < zt_nfonts - 1 - f ? b->zn : zt_nfonts - 1 - f;
+    for (;; n--) {
+        int bi = f + n;
+        int r = (fb_h - (b->zt + b->zb) * zt_fonts[f].h) / zt_fonts[bi].h;
+        if (r >= 3 || n <= 0) { b->zn = n > 0 ? n : 0; *rows = r; return bi; }
+    }
+}
+
+static void zoom_reply(struct tab *b)
+{
+    if (b->fd < 0) return;
+    char m[64];
+    int br = 0, bi = zoom_body(b, b->fi, &br);
+    int n = snprintf(m, sizeof m, "\033]7770;zoom;%d;%d;%d;%d;%d\007", b->zn,
+                     fb_w / zt_fonts[bi].w < MAXCOLS ? fb_w / zt_fonts[bi].w : MAXCOLS, br,
+                     b == tabs[ctab] ? T.cols : 0, b == tabs[ctab] ? T.rows : 0);
+    tab_write(b, m, n);
+}
+
 static void apply_font(int idx, int announce)
 {
     struct winsize ws = {0};
+    struct tab *b = tabs[ctab];
     if (idx < 0) idx = 0;
     if (idx >= zt_nfonts) idx = zt_nfonts - 1;
     fi = idx;
@@ -597,18 +628,57 @@ static void apply_font(int idx, int announce)
     if (rows > MAXROWS) rows = MAXROWS;
     ox = (fb_w - cols * F->w) / 2;
     oy = (fb_h - rows * F->h) / 2;
+    for (int y = 0; y < MAXROWS; y++) { rowf[y] = F; rowx[y] = ox; rowy[y] = oy + y * F->h; rowc[y] = cols; }
+    b->zlaid = zoom_live(b);
+    const struct font *BF = F;
+    if (b->zlaid) {
+        int br, bi = zoom_body(b, fi, &br);
+        BF = &zt_fonts[bi];
+        int bc = fb_w / BF->w < MAXCOLS ? fb_w / BF->w : MAXCOLS;
+        int top = b->zt, bot = b->zb;
+        if (top + bot + br > MAXROWS) br = MAXROWS - top - bot;
+        rows = top + br + bot;
+        int used = (top + bot) * F->h + br * BF->h, py = (fb_h - used) / 2;
+        for (int y = 0; y < rows; y++) {
+            int body = y >= top && y < top + br;
+            rowf[y] = body ? BF : F;
+            rowc[y] = body ? bc : cols;
+            rowx[y] = (fb_w - rowc[y] * rowf[y]->w) / 2;
+            rowy[y] = py;
+            py += rowf[y]->h;
+        }
+        oy = rowy[0];
+    }
     ws.ws_col = cols; ws.ws_row = rows; ws.ws_xpixel = fb_w; ws.ws_ypixel = fb_h;
-    tabs[ctab]->fi = fi;
+    b->fi = fi;
     term_resize(&T, cols, rows);
-    if (tabs[ctab]->fd >= 0) ioctl(tabs[ctab]->fd, TIOCSWINSZ, &ws);
+    if (b->fd >= 0) ioctl(b->fd, TIOCSWINSZ, &ws);
+    if (b->zlaid) zoom_reply(b);
     fb_fill(0, 0, fb_w, fb_h, 0);
     invalidate();
     if (announce) {
         char m[40];
-        snprintf(m, sizeof m, "%s  %dx%d", F->name, cols, rows);
+        if (b->zlaid && BF != F) snprintf(m, sizeof m, "text %s  menus %s", BF->name, F->name);
+        else snprintf(m, sizeof m, "%s  %dx%d", F->name, cols, rows);
         toast(m, 1200);
         cfg_save();
     }
+}
+
+/* Alt+1 / Alt+2: with an app zoom only the zoomed rows change size (down to the plain font) */
+static void font_step(int d)
+{
+    struct tab *b = tabs[ctab];
+    if (zoom_live(b) && (d > 0 || b->zn > 0)) {
+        int br, old = b->zn;
+        b->zn += d;
+        zoom_body(b, fi, &br);
+        if (b->zn != old || d < 0) { apply_font(fi, 1); return; }
+        b->zn = old;
+        toast("biggest", 900);
+        return;
+    }
+    apply_font(fi + d, 1);
 }
 
 static int in_sel(int x, int y)
@@ -672,11 +742,14 @@ static void render(void)
         last_view = T.view; last_sb = T.sb_len; last_scroll = mode == MODE_SCROLL;
     }
     if (full) {     /* overlays may have left pixels outside the cell grid */
-        int gw = T.cols * F->w, gh = T.rows * F->h;
-        fb_fill(0, 0, fb_w, oy, 0);
-        fb_fill(0, oy + gh, fb_w, fb_h - oy - gh, 0);
-        fb_fill(0, oy, ox, gh, 0);
-        fb_fill(ox + gw, oy, fb_w - ox - gw, gh, 0);
+        int ye = rowy[T.rows - 1] + rowf[T.rows - 1]->h;
+        fb_fill(0, 0, fb_w, rowy[0], 0);
+        fb_fill(0, ye, fb_w, fb_h - ye, 0);
+        for (int y = 0; y < T.rows; y++) {
+            int gw = rowc[y] * rowf[y]->w;
+            fb_fill(0, rowy[y], rowx[y], rowf[y]->h, 0);
+            fb_fill(rowx[y] + gw, rowy[y], fb_w - rowx[y] - gw, rowf[y]->h, 0);
+        }
         full = 0;
     }
     for (int y = 0; y < T.rows; y++) {
@@ -685,10 +758,12 @@ static void render(void)
         uint8_t mk[MAXCOLS] = {0};
         if (mode == MODE_SCROLL && re_ok) search_marks(ay, mk);
         if (mode == MODE_LINK) link_marks(y, mk);
-        for (int x = 0; x < T.cols; x++) {
+        const struct font *RF = rowf[y];
+        int rc = rowc[y] < T.cols ? rowc[y] : T.cols;
+        for (int x = 0; x < rc; x++) {
             struct cell c = row[x];
             /* a double-width character is drawn as one unit covering x and x+1 */
-            int wide = (c.attr & A_WIDE) && x + 1 < T.cols && (row[x + 1].attr & A_WCONT);
+            int wide = (c.attr & A_WIDE) && x + 1 < rc && (row[x + 1].attr & A_WCONT);
             int fl = 0;
             for (int i = x; i <= x + wide; i++) {
                 fl |= mk[i];
@@ -717,11 +792,11 @@ static void render(void)
             if (fl & 16) { bg = rgb565(20, 50, 100); fg = rgb565(140, 200, 255); }
             if (fl & 32) { bg = rgb565(30, 150, 80); fg = 0xFFFF; }
             if (fl & 2) { bg = mode == MODE_SELECT ? rgb565(255, 190, 50) : rgb565(200, 200, 200); fg = 0; }
-            int px = ox + x * F->w, py = oy + y * F->h;
-            fb_glyph(F, px, py, wide || !zt_wide(c.ch) ? c.ch : ' ', fg, bg);
-            if (c.attr & (A_BOLD | A_ITALIC)) fb_style(px, py, F->w * (1 + wide), F->h, fg, bg, c.attr & A_BOLD, c.attr & A_ITALIC);
-            if (c.attr & A_UNDER) fb_fill(px, py + F->h - 1, F->w * (1 + wide), 1, fg);
-            if (c.attr & A_STRIKE) fb_fill(px, py + F->h / 2, F->w * (1 + wide), 1, fg);
+            int px = rowx[y] + x * RF->w, py = rowy[y];
+            fb_glyph(RF, px, py, wide || !zt_wide(c.ch) ? c.ch : ' ', fg, bg);
+            if (c.attr & (A_BOLD | A_ITALIC)) fb_style(px, py, RF->w * (1 + wide), RF->h, fg, bg, c.attr & A_BOLD, c.attr & A_ITALIC);
+            if (c.attr & A_UNDER) fb_fill(px, py + RF->h - 1, RF->w * (1 + wide), 1, fg);
+            if (c.attr & A_STRIKE) fb_fill(px, py + RF->h / 2, RF->w * (1 + wide), 1, fg);
             x += wide;
         }
     }
@@ -1112,8 +1187,8 @@ static int shortcut(int c)
     case 'f': search_open(1); return 1;
     case 'o': if (mode == MODE_MENU || mode == MODE_QR) set_mode(MODE_TERM); link_start(); return 1;
     case 'v': if (mode != MODE_TERM) set_mode(MODE_TERM); do_paste(); return 1;
-    case '1': case '-': if (mode != MODE_TERM) set_mode(MODE_TERM); apply_font(fi - 1, 1); return 1;
-    case '2': case '=': case '+': if (mode != MODE_TERM) set_mode(MODE_TERM); apply_font(fi + 1, 1); return 1;
+    case '1': case '-': if (mode != MODE_TERM) set_mode(MODE_TERM); font_step(-1); return 1;
+    case '2': case '=': case '+': if (mode != MODE_TERM) set_mode(MODE_TERM); font_step(1); return 1;
     }
     return 0;
 }
@@ -1353,6 +1428,17 @@ static void open_cb(const char *s, int n)
 }
 /* a program asked for bigger/smaller text: only the tab on screen */
 static int font_req;     /* applied after the output is parsed, not mid-sequence */
+/* OSC 7770;zoom;TOP;BOTTOM;STEPS (laid out after the output is parsed) or 7770;zoom;off */
+static void zoom_cb(const char *a)
+{
+    struct tab *b = tw ? tw : tabs[ctab];
+    int t, bo, n;
+    if (!strncmp(a, "off", 3)) b->zon = 0;
+    else if (sscanf(a, "%d;%d;%d", &t, &bo, &n) == 3 && t >= 0 && bo >= 0 && t + bo <= 6 && n >= 0 && n < 8) {
+        b->zon = 1; b->zt = t; b->zb = bo; b->zn = n;
+        b->zlaid = -1;           /* lay out (and reply) again even if nothing changed */
+    }
+}
 static void font_cb(int d)
 {
     if (!tw || tw == tabs[ctab]) font_req += d;
@@ -1427,6 +1513,7 @@ static struct tab *tab_alloc(void)
     b->t.setclip = clip_cb;
     b->t.openurl = open_cb;
     b->t.setfont = font_cb;
+    b->t.setzoom = zoom_cb;
     return b;
 }
 
@@ -1630,6 +1717,14 @@ int main(int argc, char **argv)
         }
         if (quit) break;
         if (font_req) { apply_font(fi + (font_req > 0 ? 1 : -1), 1); font_req = 0; need = 1; }
+        for (int i = 0; i < ntab; i++) {      /* zoom asked for, or the app left the alternate screen */
+            struct tab *b = tabs[i];
+            if (b->zon && !b->t.altscreen && b->zlaid != -1) b->zon = 0;
+            if (b->zlaid != zoom_live(b)) {
+                if (i == ctab) { apply_font(fi, 0); need = 1; }
+                else if (b->zlaid == -1) { b->zlaid = 0; zoom_reply(b); }
+            }
+        }
 
         struct keyev ev[32];
         for (int i = 0; i < ni; i++) {
