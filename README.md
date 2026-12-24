@@ -452,6 +452,12 @@ Designed for a weak machine:
 
 ---
 
+## License
+
+The code is [MIT](LICENSE). The embedded font bitmaps keep the licenses of their fonts, see [licenses/](licenses/README.md).
+
+---
+
 ## References
 
 - [CardputerZero documentation (cardputer.cc)](https://cardputer.cc/#/documents)

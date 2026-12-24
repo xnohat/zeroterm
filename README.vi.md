@@ -449,6 +449,12 @@ Thiết kế cho máy yếu:
 
 ---
 
+## License
+
+Code theo [MIT](LICENSE). Dữ liệu font nhúng kèm giữ license của từng font, xem [licenses/](licenses/README.md).
+
+---
+
 ## Tài liệu tham khảo
 
 - [Tài liệu CardputerZero (cardputer.cc)](https://cardputer.cc/#/documents)
